@@ -13,7 +13,7 @@
   "kv_namespaces": [
     {
       "binding": "APPROVED_STUDENTS_KV",
-      "id": "REPLACE_WITH_CLOUDFLARE_KV_NAMESPACE_ID"
+      "id": "5c7d441e62ef49519a1787204fcccd12"
     }
   ],
   "vars": {
