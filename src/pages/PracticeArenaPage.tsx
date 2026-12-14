@@ -1,0 +1,696 @@
+import {
+  BookMarked,
+  CheckCircle2,
+  Clock,
+  Dumbbell,
+  HelpCircle,
+  PenTool,
+  Play,
+  RotateCcw,
+  XCircle,
+} from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import type { VocabularyLaunchOptions } from '../App';
+import { InlineListenButton } from '../components/InlineListenButton';
+import { LongTextMatchWidget } from '../components/LongTextMatchWidget';
+import { OpinionMatchWidget } from '../components/OpinionMatchWidget';
+import { SentenceOrderWidget } from '../components/SentenceOrderWidget';
+import { StaticExplanationCard } from '../components/StaticExplanationCard';
+import {
+  ALL_MCQ_BANK,
+  CORE_GRAMMAR_BANK,
+  CORE_VOCABULARY_BANK,
+} from '../content/question-banks/coreQuestionBank';
+import { VOCABULARY_ENTRIES } from '../content/vocabulary';
+import {
+  READING_PART1_BANK,
+  READING_PART2_TASKS,
+  READING_PART3_TASKS,
+  READING_PART4_TASKS,
+} from '../content/question-banks/readingTasks';
+import { useSpeechSynthesis } from '../hooks/useSpeechSynthesis';
+import { db, logMistakeToNotebook, recordStudyActivity } from '../storage/db';
+import type { DifficultyLevel, MCQQuestion } from '../types';
+import { getLocalDateKey } from '../utils/date';
+import { formatDuration, getEngiPerformanceBand, gradeMCQSet } from '../utils/scoring';
+
+export type PracticeMode =
+  | 'grammar'
+  | 'vocabulary'
+  | 'collocations'
+  | 'reading'
+  | 'writing'
+  | 'mixed'
+  | 'timed'
+  | 'weak'
+  | 'mistakes'
+  | 'daily'
+  | 'random';
+
+interface Props {
+  initialMode?: PracticeMode;
+  onOpenWritingWorkshop: () => void;
+  onOpenLesson: (lessonId: number) => void;
+  onOpenKnowledgeBase: (topicQuery: string) => void;
+  onOpenVocabulary?: (options?: VocabularyLaunchOptions) => void;
+}
+
+const MODES: Array<{ id: PracticeMode; label: string; desc: string }> = [
+  { id: 'grammar', label: 'Grammar Practice', desc: '3-option Aptis Core Grammar drills by topic' },
+  { id: 'vocabulary', label: 'Vocabulary Practice', desc: 'Synonyms, definitions, context usage & word families' },
+  { id: 'collocations', label: 'Collocations Practice', desc: 'Word pairs, Make/Do/Take & business phrases' },
+  { id: 'reading', label: 'Reading Practice (Parts 1–4)', desc: 'Sentence gaps, ordering, opinions & 750w headings' },
+  { id: 'writing', label: 'Writing Workshop (Parts 1–4)', desc: 'Draft with word limits, checklists & model answers' },
+  { id: 'mixed', label: 'Mixed ICAP ECS Drill', desc: 'Balanced Grammar, Vocabulary & Reading Part 1 mix' },
+  { id: 'timed', label: 'Timed Exam Sprint', desc: '15 items under strict 7:30 countdown pacing' },
+  { id: 'weak', label: 'Weak Topics Drill', desc: 'Fresh questions targeting your lowest-scoring topics' },
+  { id: 'mistakes', label: 'Previous Mistakes Review', desc: 'Re-attempt unresolved entries from Error Notebook' },
+  { id: 'daily', label: 'Daily Challenge (10Q)', desc: 'Deterministic daily 10-question cross-skill set' },
+  { id: 'random', label: 'Random Practice', desc: 'Shuffled unseen questions across the whole bank' },
+];
+
+export function PracticeArenaPage({
+  initialMode,
+  onOpenWritingWorkshop,
+  onOpenLesson,
+  onOpenKnowledgeBase,
+  onOpenVocabulary,
+}: Props) {
+  const speech = useSpeechSynthesis();
+  const [mode, setMode] = useState<PracticeMode>(initialMode || 'grammar');
+  const [difficulty, setDifficulty] = useState<DifficultyLevel | 'all'>('all');
+  const [count, setCount] = useState<number>(10);
+  const [readingPartTab, setReadingPartTab] = useState<1 | 2 | 3 | 4>(1);
+  const [selectedTaskIdx, setSelectedTaskIdx] = useState(0);
+
+  // Active MCQ drill state
+  const [activeQuestions, setActiveQuestions] = useState<MCQQuestion[] | null>(null);
+  const [answers, setAnswers] = useState<Record<string, number>>({});
+  const [submitted, setSubmitted] = useState(false);
+  const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
+  const [startTimestamp, setStartTimestamp] = useState<number>(Date.now());
+  const [expandedExplainMap, setExpandedExplainMap] = useState<Record<string, boolean>>({});
+  const [infoNotice, setInfoNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialMode) {
+      setMode(initialMode);
+    }
+  }, [initialMode]);
+
+  useEffect(() => {
+    if (secondsLeft === null || submitted || !activeQuestions) return;
+    if (secondsLeft <= 0) {
+      handleSubmitDrill();
+      return;
+    }
+    const t = setTimeout(() => setSecondsLeft((s) => (s !== null ? s - 1 : null)), 1000);
+    return () => clearTimeout(t);
+  }, [secondsLeft, submitted, activeQuestions]);
+
+  const fullMcqPool = useMemo(() => [...ALL_MCQ_BANK, ...READING_PART1_BANK], []);
+
+  const startDrill = async (selectedMode: PracticeMode = mode) => {
+    setInfoNotice(null);
+    if (selectedMode === 'writing') {
+      onOpenWritingWorkshop();
+      return;
+    }
+
+    let pool: MCQQuestion[] = [];
+    if (selectedMode === 'grammar') {
+      pool = CORE_GRAMMAR_BANK;
+    } else if (selectedMode === 'vocabulary') {
+      pool = CORE_VOCABULARY_BANK;
+    } else if (selectedMode === 'collocations') {
+      const collocs = CORE_VOCABULARY_BANK.filter(
+        (q) =>
+          q.subType === 'collocation' ||
+          q.topic.toLowerCase().includes('collocation') ||
+          q.lessonId === 16
+      );
+      pool = collocs.length > 0 ? collocs : CORE_VOCABULARY_BANK;
+    } else if (selectedMode === 'reading') {
+      pool = READING_PART1_BANK;
+    } else if (selectedMode === 'weak') {
+      const errs = await db.errorRecords.filter((e) => !e.resolved).toArray();
+      const weakTopics = new Set(errs.map((e) => e.topic));
+      const errIds = new Set(errs.map((e) => e.questionId));
+      const topicMatches = fullMcqPool.filter((q) => weakTopics.has(q.topic) && !errIds.has(q.id));
+      pool = topicMatches.length >= 5 ? topicMatches : fullMcqPool;
+      if (errs.length === 0) {
+        setInfoNotice('No unresolved weak topics yet — launching a balanced diagnostic mix across all Core skills.');
+      } else {
+        setInfoNotice(`Targeting ${weakTopics.size} weak topic(s) with fresh unseen questions.`);
+      }
+    } else if (selectedMode === 'mistakes') {
+      const errs = await db.errorRecords.filter((e) => !e.resolved).toArray();
+      const errIds = new Set(errs.map((e) => e.questionId));
+      const matched = fullMcqPool.filter((q) => errIds.has(q.id));
+      if (matched.length === 0) {
+        setInfoNotice('Your Error Notebook has zero unresolved MCQ mistakes right now — launching a fresh mixed review.');
+        pool = fullMcqPool;
+      } else {
+        pool = matched;
+      }
+    } else if (selectedMode === 'daily') {
+      const daySeed = Number(getLocalDateKey().replace(/-/g, ''));
+      const offset = daySeed % Math.max(1, fullMcqPool.length - 10);
+      pool = [...fullMcqPool.slice(offset), ...fullMcqPool.slice(0, offset)];
+    } else {
+      pool = fullMcqPool;
+    }
+
+    if (difficulty !== 'all' && selectedMode !== 'mistakes' && selectedMode !== 'daily') {
+      const diffFiltered = pool.filter((q) => q.difficulty === difficulty);
+      if (diffFiltered.length > 0) pool = diffFiltered;
+    }
+
+    const desiredCount = selectedMode === 'timed' ? 15 : selectedMode === 'daily' ? 10 : count;
+    const shuffled =
+      selectedMode === 'daily'
+        ? pool.slice(0, desiredCount)
+        : [...pool].sort(() => Math.random() - 0.5).slice(0, Math.min(desiredCount, pool.length));
+
+    setActiveQuestions(shuffled);
+    setAnswers({});
+    setSubmitted(false);
+    setExpandedExplainMap({});
+    setStartTimestamp(Date.now());
+    setSecondsLeft(selectedMode === 'timed' ? 450 : null);
+  };
+
+  const handleSubmitDrill = async () => {
+    if (!activeQuestions || submitted) return;
+    setSubmitted(true);
+    const graded = gradeMCQSet(activeQuestions, answers);
+    const elapsedSec = Math.max(10, Math.round((Date.now() - startTimestamp) / 1000));
+
+    const weakTopicSet = new Set<string>();
+    for (const q of activeQuestions) {
+      const picked = answers[q.id];
+      if (picked !== q.correctIndex) {
+        weakTopicSet.add(q.topic);
+        await logMistakeToNotebook({
+          questionId: q.id,
+          skill: q.skill,
+          topic: q.topic,
+          lessonId: q.lessonId,
+          questionText: q.prompt,
+          studentAnswer: picked !== undefined ? q.options[picked] : 'Unanswered',
+          correctAnswer: q.options[q.correctIndex],
+          explanation: q.explanation,
+        });
+      }
+    }
+
+    const mappedSkill =
+      mode === 'grammar' || mode === 'vocabulary' || mode === 'reading'
+        ? mode
+        : mode === 'collocations'
+          ? 'vocabulary'
+          : 'mixed';
+
+    await db.quizAttempts.add({
+      source: mode === 'daily' ? 'daily_challenge' : 'practice_arena',
+      sourceId: `practice-${mode}-${Date.now()}`,
+      skill: mappedSkill,
+      topic: MODES.find((m) => m.id === mode)?.label || 'Practice Drill',
+      totalQuestions: graded.total,
+      correctCount: graded.correct,
+      accuracyPercent: graded.accuracyPercent,
+      timeSpentSeconds: elapsedSec,
+      completedAt: new Date().toISOString(),
+      weakTopics: Array.from(weakTopicSet),
+    });
+
+    await recordStudyActivity(Math.max(2, Math.round(elapsedSec / 60)), graded.total);
+  };
+
+  const gradedResult = activeQuestions && submitted ? gradeMCQSet(activeQuestions, answers) : null;
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <p className="text-xs font-mono uppercase tracking-widest text-[#D6B15A]">
+          Targeted Exam Drills
+        </p>
+        <h1 className="font-display text-3xl font-semibold text-[#F2EBDD] mt-1">
+          Practice Arena — Guided Exam Modes
+        </h1>
+        <p className="text-sm text-[#A7A29A] mt-1">
+          Build speed and accuracy across Core Grammar, Vocabulary, Collocations, Reading Parts 1–4, Writing Workshop, and Weak Topics.
+        </p>
+      </div>
+
+      {/* Mode Selector Grid */}
+      {!activeQuestions && (
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {MODES.map((m) => {
+              const active = mode === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setMode(m.id)}
+                  className={`text-left p-4 rounded-xl border transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#202124] border-[#D6B15A]'
+                      : 'bg-[#18191C] border-[#303034] hover:border-[#A98238]'
+                  }`}
+                >
+                  <p className={`text-sm font-semibold ${active ? 'text-[#E8D19A]' : 'text-[#F2EBDD]'}`}>
+                    {m.label}
+                  </p>
+                  <p className="text-xs text-[#A7A29A] mt-1 leading-relaxed">{m.desc}</p>
+                </button>
+              );
+            })}
+          </div>
+
+          {mode === 'reading' ? (
+            <div className="space-y-5">
+              <div className="flex flex-wrap gap-2">
+                {([1, 2, 3, 4] as const).map((pt) => (
+                  <button
+                    key={pt}
+                    type="button"
+                    onClick={() => {
+                      setReadingPartTab(pt);
+                      setSelectedTaskIdx(0);
+                    }}
+                    className={`px-4 py-2 rounded-xl border text-xs font-semibold cursor-pointer ${
+                      readingPartTab === pt
+                        ? 'bg-[#D6B15A] text-[#090A0D] border-[#D6B15A]'
+                        : 'bg-[#18191C] border-[#303034] text-[#F2EBDD]'
+                    }`}
+                  >
+                    Reading Part {pt}
+                  </button>
+                ))}
+              </div>
+
+              {readingPartTab === 1 && (
+                <div className="bg-[#18191C] border border-[#303034] rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <h3 className="font-display text-xl text-[#F2EBDD]">Reading Part 1: Sentence Comprehension</h3>
+                    <p className="text-xs text-[#A7A29A] mt-1">
+                      20 verified three-option sentence-comprehension questions matching official ICAP ECS format.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => startDrill('reading')}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#D6B15A] text-[#090A0D] font-semibold text-sm hover:bg-[#E8D19A] cursor-pointer"
+                  >
+                    <Play className="w-4 h-4" />
+                    Start Part 1 Drill
+                  </button>
+                </div>
+              )}
+
+              {readingPartTab === 2 && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap gap-2">
+                    {READING_PART2_TASKS.map((t, idx) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setSelectedTaskIdx(idx)}
+                        className={`px-3 py-1.5 rounded-lg border text-xs cursor-pointer ${
+                          selectedTaskIdx === idx
+                            ? 'bg-[#202124] border-[#D6B15A] text-[#E8D19A]'
+                            : 'bg-[#18191C] border-[#303034] text-[#A7A29A]'
+                        }`}
+                      >
+                        Task {idx + 1}
+                      </button>
+                    ))}
+                  </div>
+                  <SentenceOrderWidget
+                    key={READING_PART2_TASKS[selectedTaskIdx]?.id}
+                    task={READING_PART2_TASKS[selectedTaskIdx] || READING_PART2_TASKS[0]}
+                    mode="practice"
+                  />
+                </div>
+              )}
+
+              {readingPartTab === 3 && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap gap-2">
+                    {READING_PART3_TASKS.map((t, idx) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setSelectedTaskIdx(idx)}
+                        className={`px-3 py-1.5 rounded-lg border text-xs cursor-pointer ${
+                          selectedTaskIdx === idx
+                            ? 'bg-[#202124] border-[#D6B15A] text-[#E8D19A]'
+                            : 'bg-[#18191C] border-[#303034] text-[#A7A29A]'
+                        }`}
+                      >
+                        Opinion Set {idx + 1}
+                      </button>
+                    ))}
+                  </div>
+                  <OpinionMatchWidget
+                    key={READING_PART3_TASKS[selectedTaskIdx]?.id}
+                    task={READING_PART3_TASKS[selectedTaskIdx] || READING_PART3_TASKS[0]}
+                    mode="practice"
+                  />
+                </div>
+              )}
+
+              {readingPartTab === 4 && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap gap-2">
+                    {READING_PART4_TASKS.map((t, idx) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setSelectedTaskIdx(idx)}
+                        className={`px-3 py-1.5 rounded-lg border text-xs cursor-pointer ${
+                          selectedTaskIdx === idx
+                            ? 'bg-[#202124] border-[#D6B15A] text-[#E8D19A]'
+                            : 'bg-[#18191C] border-[#303034] text-[#A7A29A]'
+                        }`}
+                      >
+                        750-Word Passage {idx + 1}
+                      </button>
+                    ))}
+                  </div>
+                  <LongTextMatchWidget
+                    key={READING_PART4_TASKS[selectedTaskIdx]?.id}
+                    task={READING_PART4_TASKS[selectedTaskIdx] || READING_PART4_TASKS[0]}
+                    mode="practice"
+                  />
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="bg-[#18191C] border border-[#303034] rounded-2xl p-6 flex flex-col md:flex-row md:items-end justify-between gap-4">
+              <div className="flex flex-wrap gap-4">
+                <div className="space-y-1.5">
+                  <label htmlFor="practice-diff" className="block text-xs text-[#A7A29A]">
+                    Difficulty Filter
+                  </label>
+                  <select
+                    id="practice-diff"
+                    value={difficulty}
+                    onChange={(e) => setDifficulty(e.target.value as DifficultyLevel | 'all')}
+                    className="bg-[#111214] border border-[#303034] rounded-xl px-3.5 py-2 text-xs text-[#F2EBDD]"
+                  >
+                    <option value="all">All Levels</option>
+                    <option value="beginner">Beginner (A1–A2)</option>
+                    <option value="intermediate">Intermediate (B1)</option>
+                    <option value="exam">Exam Standard (B2–C1)</option>
+                  </select>
+                </div>
+                {mode !== 'timed' && mode !== 'daily' && mode !== 'writing' && (
+                  <div className="space-y-1.5">
+                    <label htmlFor="practice-count" className="block text-xs text-[#A7A29A]">
+                      Question Count
+                    </label>
+                    <select
+                      id="practice-count"
+                      value={count}
+                      onChange={(e) => setCount(Number(e.target.value))}
+                      className="bg-[#111214] border border-[#303034] rounded-xl px-3.5 py-2 text-xs text-[#F2EBDD]"
+                    >
+                      <option value={5}>5 Questions</option>
+                      <option value={10}>10 Questions</option>
+                      <option value={15}>15 Questions</option>
+                      <option value={25}>25 Questions (Full Core Half)</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => startDrill(mode)}
+                className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#D6B15A] text-[#090A0D] font-semibold text-sm hover:bg-[#E8D19A] cursor-pointer"
+              >
+                {mode === 'writing' ? <PenTool className="w-4 h-4" /> : <Dumbbell className="w-4 h-4" />}
+                <span>
+                  {mode === 'writing' ? 'Open Writing Workshop' : `Start ${MODES.find((m) => m.id === mode)?.label}`}
+                </span>
+              </button>
+            </div>
+          )}
+
+          {(mode === 'vocabulary' || mode === 'collocations') && onOpenVocabulary && (
+            <div className="bg-[#18191C] border border-[#D6B15A]/40 rounded-2xl p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-mono uppercase tracking-wider text-[#D6B15A] inline-flex items-center gap-1.5">
+                    <BookMarked className="w-3.5 h-3.5" />
+                    Vocabulary Library Practice Studio ({VOCABULARY_ENTRIES.length.toLocaleString()} Words)
+                  </p>
+                  <h3 className="font-display text-xl text-[#F2EBDD] mt-1">
+                    {mode === 'collocations'
+                      ? 'Targeted Collocations, Word Pairs & Phrasal Verbs Studio'
+                      : 'Spaced Repetition & 10-Format Vocabulary Drills'}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onOpenVocabulary({ tab: 'browse' })}
+                  className="text-xs font-semibold text-[#D6B15A] hover:underline shrink-0 cursor-pointer"
+                >
+                  Browse Word Library →
+                </button>
+              </div>
+
+              <p className="text-xs text-[#A7A29A] leading-relaxed">
+                Alongside the 3-option Core Question Bank drill above, practise directly from the {VOCABULARY_ENTRIES.length.toLocaleString()}-entry Vocabulary Library across 10 formats with adaptive spaced repetition.
+              </p>
+
+              <div className="flex flex-wrap gap-2.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenVocabulary({
+                      tab: 'practice',
+                      practicePool: 'all',
+                      practiceFormat: mode === 'collocations' ? 'collocations' : 'mixed-ecs',
+                    })
+                  }
+                  className="px-4 py-2 rounded-xl bg-[#D6B15A] text-[#090A0D] text-xs font-semibold hover:bg-[#E8D19A] cursor-pointer"
+                >
+                  {mode === 'collocations' ? 'Collocations Library Drill' : 'Mixed Vocabulary Revision'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenVocabulary({ tab: 'practice', practicePool: 'due' })
+                  }
+                  className="px-4 py-2 rounded-xl bg-[#111214] border border-[#303034] hover:border-[#D6B15A] text-xs text-[#E8D19A] cursor-pointer"
+                >
+                  Words Due for Revision
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenVocabulary({ tab: 'practice', practicePool: 'difficult' })
+                  }
+                  className="px-4 py-2 rounded-xl bg-[#111214] border border-[#303034] hover:border-[#D6B15A] text-xs text-[#F2EBDD] cursor-pointer"
+                >
+                  Difficult Words Drill
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenVocabulary({ tab: 'practice', practicePool: 'saved' })
+                  }
+                  className="px-4 py-2 rounded-xl bg-[#111214] border border-[#303034] hover:border-[#D6B15A] text-xs text-[#F2EBDD] cursor-pointer"
+                >
+                  Saved Words Drill
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenVocabulary({ tab: 'practice' })}
+                  className="px-4 py-2 rounded-xl bg-[#202124] border border-[#303034] hover:border-[#D6B15A] text-xs text-[#E8D19A] cursor-pointer"
+                >
+                  Open 10-Format Studio
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* ACTIVE MCQ DRILL SESSION */}
+      {activeQuestions && (
+        <div className="space-y-5">
+          <div className="bg-[#18191C] border border-[#303034] rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 sticky top-16 z-20">
+            <div>
+              <p className="text-xs font-mono text-[#D6B15A]">
+                {MODES.find((m) => m.id === mode)?.label}
+              </p>
+              <p className="text-xs text-[#A7A29A] tabular-nums">
+                {Object.keys(answers).length}/{activeQuestions.length} answered
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              {secondsLeft !== null && !submitted && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#111214] border border-[#303034] font-mono text-xs text-[#E8D19A] tabular-nums">
+                  <Clock className="w-3.5 h-3.5 text-[#D6B15A]" />
+                  {formatDuration(secondsLeft)}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveQuestions(null);
+                  setSecondsLeft(null);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#202124] border border-[#303034] text-xs text-[#A7A29A] hover:text-[#F2EBDD] cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Change Mode
+              </button>
+            </div>
+          </div>
+
+          {infoNotice && (
+            <div className="bg-[#111214] border border-[#303034] rounded-xl p-3.5 text-xs text-[#E8D19A]">
+              {infoNotice}
+            </div>
+          )}
+
+          {gradedResult && (
+            <div className="bg-[#18191C] border border-[#303034] rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <p className="text-xs font-mono uppercase text-[#D6B15A]">Session Complete</p>
+                <h2 className="font-display text-2xl text-[#F2EBDD] mt-1 tabular-nums">
+                  {gradedResult.correct}/{gradedResult.total} Correct ({gradedResult.accuracyPercent}%) ·{' '}
+                  {getEngiPerformanceBand(gradedResult.accuracyPercent)}
+                </h2>
+                <p className="text-xs text-[#A7A29A] mt-1">
+                  Any missed items were automatically saved to your Error Notebook.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => startDrill(mode)}
+                className="px-5 py-2.5 rounded-xl bg-[#D6B15A] text-[#090A0D] font-semibold text-sm hover:bg-[#E8D19A] cursor-pointer"
+              >
+                Start Another Set
+              </button>
+            </div>
+          )}
+
+          <div className="space-y-4">
+            {activeQuestions.map((q, idx) => {
+              const picked = answers[q.id];
+              const isWrong = submitted && picked !== q.correctIndex;
+              const expanded = Boolean(expandedExplainMap[q.id]);
+              return (
+                <div key={q.id} className="bg-[#18191C] border border-[#303034] rounded-xl p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-mono text-[#D6B15A]">
+                      Q{idx + 1} · {q.topic}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="uppercase text-[#A7A29A]">{q.difficulty}</span>
+                      {speech.isSupported && (
+                        <InlineListenButton
+                          label="Listen"
+                          ariaLabel={`Listen to question ${idx + 1} prompt`}
+                          active={speech.status === 'playing' && speech.activeSnippetId === `practice-q-${q.id}`}
+                          onClick={() =>
+                            speech.speakSnippet(
+                              `practice-q-${q.id}`,
+                              q.prompt.replace(/_{2,}/g, ' blank '),
+                              `Question ${idx + 1}`
+                            )
+                          }
+                        />
+                      )}
+                    </div>
+                  </div>
+                  <p className="text-sm text-[#F2EBDD] leading-relaxed">{q.prompt}</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {q.options.map((opt, oi) => {
+                      let cls = 'bg-[#111214] border-[#303034] text-[#F2EBDD] hover:border-[#A98238]';
+                      if (submitted) {
+                        if (oi === q.correctIndex) cls = 'bg-[#43A779]/15 border-[#43A779] text-[#43A779] font-semibold';
+                        else if (oi === picked) cls = 'bg-[#CF6666]/15 border-[#CF6666] text-[#CF6666]';
+                      } else if (oi === picked) {
+                        cls = 'bg-[#D6B15A] text-[#090A0D] border-[#D6B15A] font-semibold';
+                      }
+                      return (
+                        <button
+                          key={oi}
+                          type="button"
+                          disabled={submitted}
+                          onClick={() => setAnswers((p) => ({ ...p, [q.id]: oi }))}
+                          className={`p-3 rounded-lg border text-left text-xs sm:text-sm cursor-pointer ${cls}`}
+                        >
+                          {String.fromCharCode(65 + oi)}. {opt}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {submitted && (
+                    <div className="space-y-3">
+                      <div className="bg-[#111214] border border-[#303034] rounded-xl p-3.5 text-xs space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className={`inline-flex items-center gap-1.5 font-semibold ${isWrong ? 'text-[#CF6666]' : 'text-[#43A779]'}`}>
+                            {isWrong ? <XCircle className="w-3.5 h-3.5" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                            {isWrong ? `Correct Answer: ${q.options[q.correctIndex]}` : 'Correct'}
+                          </span>
+                          {isWrong && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedExplainMap((p) => ({ ...p, [q.id]: !p[q.id] }))
+                              }
+                              className="inline-flex items-center gap-1 text-[#D6B15A] hover:underline cursor-pointer"
+                            >
+                              <HelpCircle className="w-3.5 h-3.5" />
+                              {expanded ? 'Hide Rule Breakdown' : 'View Rule, Example & Related Question'}
+                            </button>
+                          )}
+                        </div>
+                        <p className="text-[#A7A29A]">{q.explanation}</p>
+                      </div>
+
+                      {isWrong && expanded && (
+                        <StaticExplanationCard
+                          questionId={q.id}
+                          questionText={q.prompt}
+                          studentAnswer={picked !== undefined ? q.options[picked] : 'Unanswered'}
+                          correctAnswer={q.options[q.correctIndex]}
+                          storedExplanation={q.explanation}
+                          ruleTested={q.ruleTested}
+                          topic={q.topic}
+                          skill={q.skill}
+                          lessonId={q.lessonId}
+                          onOpenLesson={onOpenLesson}
+                          onOpenKnowledgeBase={onOpenKnowledgeBase}
+                        />
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {!submitted && (
+            <button
+              type="button"
+              onClick={handleSubmitDrill}
+              className="w-full py-3.5 rounded-xl bg-[#D6B15A] text-[#090A0D] font-semibold text-sm hover:bg-[#E8D19A] cursor-pointer"
+            >
+              Submit Practice Session ({Object.keys(answers).length}/{activeQuestions.length} answered)
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

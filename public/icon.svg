@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="14" fill="#090A0D" />
+  <rect x="2" y="2" width="60" height="60" rx="12" stroke="#303034" stroke-width="1.5" />
+  <!-- Minimalist open-book base geometry -->
+  <path
+    d="M15 47.5C21.5 44.5 27 44.5 32 48.5C37 44.5 42.5 44.5 49 47.5"
+    stroke="#A98238"
+    stroke-width="2.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <!-- Architectural Gold E monogram -->
+  <path
+    d="M21 17H45M21 17V41H45M21 29H39.5"
+    stroke="#D6B15A"
+    stroke-width="4.2"
+    stroke-linecap="square"
+    stroke-linejoin="miter"
+  />
+  <path d="M45 17V21.5M45 36.5V41" stroke="#E8D19A" stroke-width="2.5" stroke-linecap="square" />
+</svg>
