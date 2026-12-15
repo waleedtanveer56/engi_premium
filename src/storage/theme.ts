@@ -1,10 +1,10 @@
 export type ThemeMode = 'dark' | 'light';
 
 export const THEME_STORAGE_KEY = 'engi_theme_v1';
-export const DEFAULT_THEME_MODE: ThemeMode = 'dark';
+export const DEFAULT_THEME_MODE: ThemeMode = 'light';
 
 export function normalizeThemeMode(value: unknown): ThemeMode {
-  return value === 'light' ? 'light' : 'dark';
+  return value === 'dark' ? 'dark' : 'light';
 }
 
 export function getStoredThemeMode(): ThemeMode {

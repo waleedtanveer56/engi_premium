@@ -25,37 +25,6 @@
 }
 
 :root,
-html[data-theme="dark"] {
-  --engi-bg-main: #090A0D;
-  --engi-bg-secondary: #111214;
-  --engi-bg-card: #18191C;
-  --engi-bg-elevated: #202124;
-  --engi-bg-hover-elevated: #2A2B30;
-  --engi-border: #303034;
-  --engi-text-primary: #F2EBDD;
-  --engi-text-secondary: #A7A29A;
-  --engi-text-subtle-icon: #303034;
-  --engi-on-gold: #090A0D;
-  --engi-gold-solid: #D6B15A;
-  --engi-gold-solid-hover: #E8D19A;
-  --engi-gold-text: #D6B15A;
-  --engi-gold-text-light: #E8D19A;
-  --engi-gold-secondary: #A98238;
-  --engi-success: #43A779;
-  --engi-success-solid: #43A779;
-  --engi-warning: #D69B44;
-  --engi-error: #CF6666;
-  --engi-chart-gold-light: #E8D19A;
-  --engi-logo-bg: #090A0D;
-  --engi-logo-ring: #303034;
-  --engi-logo-wave: #A98238;
-  --engi-logo-e: #D6B15A;
-  --engi-logo-serif: #E8D19A;
-  --engi-scroll-track: #090A0D;
-  --engi-scroll-thumb: #303034;
-  --engi-scroll-thumb-hover: #4A4A52;
-}
-
 html[data-theme="light"] {
   --engi-bg-main: #F6F2E9;
   --engi-bg-secondary: #EFEAE0;
@@ -87,17 +56,48 @@ html[data-theme="light"] {
   --engi-scroll-thumb-hover: #AEA38D;
 }
 
+html[data-theme="dark"] {
+  --engi-bg-main: #090A0D;
+  --engi-bg-secondary: #111214;
+  --engi-bg-card: #18191C;
+  --engi-bg-elevated: #202124;
+  --engi-bg-hover-elevated: #2A2B30;
+  --engi-border: #303034;
+  --engi-text-primary: #F2EBDD;
+  --engi-text-secondary: #A7A29A;
+  --engi-text-subtle-icon: #303034;
+  --engi-on-gold: #090A0D;
+  --engi-gold-solid: #D6B15A;
+  --engi-gold-solid-hover: #E8D19A;
+  --engi-gold-text: #D6B15A;
+  --engi-gold-text-light: #E8D19A;
+  --engi-gold-secondary: #A98238;
+  --engi-success: #43A779;
+  --engi-success-solid: #43A779;
+  --engi-warning: #D69B44;
+  --engi-error: #CF6666;
+  --engi-chart-gold-light: #E8D19A;
+  --engi-logo-bg: #090A0D;
+  --engi-logo-ring: #303034;
+  --engi-logo-wave: #A98238;
+  --engi-logo-e: #D6B15A;
+  --engi-logo-serif: #E8D19A;
+  --engi-scroll-track: #090A0D;
+  --engi-scroll-thumb: #303034;
+  --engi-scroll-thumb-hover: #4A4A52;
+}
+
 @layer base {
   html {
     background-color: var(--engi-bg-main);
     color: var(--engi-text-primary);
     font-family: var(--font-sans);
     scroll-behavior: smooth;
-    color-scheme: dark;
+    color-scheme: light;
   }
 
-  html[data-theme="light"] {
-    color-scheme: light;
+  html[data-theme="dark"] {
+    color-scheme: dark;
   }
 
   body {
