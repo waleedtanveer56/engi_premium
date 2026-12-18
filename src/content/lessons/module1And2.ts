@@ -339,7 +339,7 @@ export const MODULE_1_AND_2_LESSONS: Lesson[] = [
       'Possessive vs. reflexive pronouns in formal emails',
     ],
     beginnerIntro:
-      'Articles (a, an, the) and uncountable nouns are a major source of avoidable slips for learners whose first language lacks an exact "a/an/the" system. Writing "an advice", "informations", or "an university" immediately weakens grammatical precision. Fortunately, almost all exam article and determiner questions follow five clear, repeatable rules.',
+      'Articles (a, an, the) and uncountable nouns are a major source of avoidable slips for learners whose first language lacks an exact "a/an/the" system. Writing "an advice", "informations", or "an university" immediately weakens grammatical precision. Learning the core patterns below—together with sound-based exceptions ("an hour", "a university", "an MBA") and uncountable or abstract zero-article rules—solves the vast majority of exam article and determiner questions accurately.',
     urduIntroNote:
       'اردو میں a، an اور the کا براہِ راست متبادل نہیں ہوتا، اسی لیے طلبہ سے یہاں سب سے زیادہ غلطیاں ہوتی ہیں۔ یاد رکھیں: advice، information اور equipment ہمیشہ Uncountable ہیں، ان کے ساتھ a/an یا -s کبھی نہیں لگتا۔',
     concepts: [

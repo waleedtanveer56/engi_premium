@@ -102,6 +102,11 @@ export function LessonRoomPage({
     readingPercent: number;
     writingPercent: number | null;
     writingAssessed: boolean;
+    writingWordCount?: number;
+    writingInRecommendedRange?: boolean;
+    writingChecklistCompleted?: number;
+    writingChecklistTotal?: number;
+    writingStatusLabel?: string;
     weakTopics: string[];
     recommendedLessons: number[];
     recommendedReasons: Array<{ lessonId: number; reason: string }>;
@@ -153,6 +158,11 @@ export function LessonRoomPage({
         readingPercent: existingDiag.readingPercent,
         writingPercent: existingDiag.writingPercent,
         writingAssessed: Boolean(existingDiag.writingAssessed),
+        writingWordCount: existingDiag.writingWordCount,
+        writingInRecommendedRange: existingDiag.writingInRecommendedRange,
+        writingChecklistCompleted: existingDiag.writingChecklistCompleted,
+        writingChecklistTotal: existingDiag.writingChecklistTotal,
+        writingStatusLabel: existingDiag.writingStatusLabel,
         weakTopics: existingDiag.weakAreas,
         recommendedLessons: existingDiag.recommendedLessons,
         recommendedReasons: existingDiag.recommendedReasons || [],
@@ -351,11 +361,10 @@ export function LessonRoomPage({
     const diagWords = countWords(diagWritingText);
     const writingChecklistSummary = computeChecklistCompletion(diagWritingChecklist, 2);
     const writingAssessed = diagWords >= 10;
-    let writingPercent: number | null = null;
+    let writingInRecommendedRange = false;
     if (writingAssessed) {
       const limitCheck = checkWordLimit(diagWritingText, 20, 30);
-      const wordFitBonus = limitCheck.status === 'within_limit' ? 20 : 0;
-      writingPercent = Math.min(100, Math.round(writingChecklistSummary.percent * 0.8 + wordFitBonus));
+      writingInRecommendedRange = limitCheck.status === 'within_limit';
       await db.writingSubmissions.add({
         taskType: 'diagnostic_writing_baseline',
         promptTitle: 'Lesson 02 Diagnostic Short Text Baseline (20–30w)',
@@ -389,23 +398,27 @@ export function LessonRoomPage({
     if (gScore >= 75) strongAreas.push('Core Grammar');
     if (vScore >= 75) strongAreas.push('Core Vocabulary');
     if (rScore >= 75) strongAreas.push('Reading Comprehension');
-    if (writingAssessed && writingPercent !== null && writingPercent >= 75) {
-      strongAreas.push('Writing Self-Check Baseline');
-    }
 
+    const writingStatusLabel = writingAssessed
+      ? 'Self-assessment only — not examiner graded'
+      : 'Optional sample skipped';
     const firstTarget = recommendedLessons[0] || 3;
-    const writingNote =
-      writingAssessed && writingPercent !== null
-        ? `, Writing Self-Check ${writingPercent}%`
-        : ', Writing not yet self-checked';
+    const writingNote = writingAssessed
+      ? `, Writing: ${diagWords} words self-checked (not examiner graded)`
+      : ', Writing sample skipped';
 
     const savedReport = {
       completedAt: new Date().toISOString(),
       grammarPercent: gScore,
       vocabPercent: vScore,
       readingPercent: rScore,
-      writingPercent,
+      writingPercent: null,
       writingAssessed,
+      writingWordCount: writingAssessed ? diagWords : 0,
+      writingInRecommendedRange,
+      writingChecklistCompleted: writingChecklistSummary.completed,
+      writingChecklistTotal: writingChecklistSummary.total,
+      writingStatusLabel,
       strongAreas,
       weakAreas: weakTopics,
       recommendedLessons,
@@ -419,8 +432,13 @@ export function LessonRoomPage({
       grammarPercent: gScore,
       vocabPercent: vScore,
       readingPercent: rScore,
-      writingPercent,
+      writingPercent: null,
       writingAssessed,
+      writingWordCount: savedReport.writingWordCount,
+      writingInRecommendedRange,
+      writingChecklistCompleted: writingChecklistSummary.completed,
+      writingChecklistTotal: writingChecklistSummary.total,
+      writingStatusLabel,
       weakTopics,
       recommendedLessons,
       recommendedReasons,
@@ -1190,15 +1208,22 @@ export function LessonRoomPage({
                   <p className="font-display text-2xl text-[#E8D19A] tabular-nums">{diagReport.readingPercent}%</p>
                 </div>
                 <div className="bg-[#111214] border border-[#303034] rounded-xl p-4">
-                  <p className="text-xs text-[#A7A29A]">Writing Baseline (Self-Check)</p>
+                  <p className="text-xs text-[#A7A29A]">Writing Sample (Self-Check)</p>
                   <p className="font-display text-2xl text-[#E8D19A] tabular-nums">
-                    {diagReport.writingAssessed && diagReport.writingPercent !== null
-                      ? `${diagReport.writingPercent}%`
-                      : 'Not checked'}
+                    {diagReport.writingAssessed
+                      ? diagReport.writingWordCount !== undefined
+                        ? `${diagReport.writingWordCount} words`
+                        : 'Recorded'
+                      : 'Skipped'}
                   </p>
                   <p className="text-[11px] text-[#A7A29A] mt-0.5">
                     {diagReport.writingAssessed
-                      ? 'Checklist + 20–30w fit (not AI graded)'
+                      ? `${
+                          typeof diagReport.writingChecklistCompleted === 'number' &&
+                          typeof diagReport.writingChecklistTotal === 'number'
+                            ? `${diagReport.writingChecklistCompleted}/${diagReport.writingChecklistTotal} checks · `
+                            : ''
+                        }${diagReport.writingStatusLabel || 'Self-assessment only — not examiner graded'}`
                       : 'Optional sample skipped'}
                   </p>
                 </div>

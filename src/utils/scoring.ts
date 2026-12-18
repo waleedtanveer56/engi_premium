@@ -138,7 +138,7 @@ export function gradeHeadingMatch(
 
 /**
  * Mechanical word-count & completeness check for writing tasks.
- * Checks word limits and task completion only — NOT grammar, register, or examiner quality.
+ * Checks word limits and completion only — NOT grammar, register, or examiner quality.
  */
 export function computeLocalWritingSelfCheck(responses: {
   part1: string[];
@@ -151,22 +151,41 @@ export function computeLocalWritingSelfCheck(responses: {
   mechanicalCheckPercent: number;
   disclaimer: string;
   notes: string[];
+  wordLimitBreakdown: Array<{
+    task: string;
+    wordCount: number;
+    targetRange: string;
+    withinTarget: boolean;
+  }>;
 } {
   const notes: string[] = [];
+  const wordLimitBreakdown: Array<{
+    task: string;
+    wordCount: number;
+    targetRange: string;
+    withinTarget: boolean;
+  }> = [];
   let earned = 0;
   const max = 100;
 
-  // Part 1: 5 short responses (15 pts). Official rule: individual words / no extended sentences; Engi pacing tip: 1–5 words.
+  // Part 1: 5 short responses (15 pts). Official Aptis rule marks communicative intelligibility (0–3); Engi pacing tip: 1–5 words.
   responses.part1.forEach((txt, idx) => {
     const wc = countWords(txt);
-    if (wc >= 1 && wc <= 5) {
+    const within = wc >= 1 && wc <= 5;
+    wordLimitBreakdown.push({
+      task: `Part 1 Reply ${idx + 1}`,
+      wordCount: wc,
+      targetRange: '1–5w (Engi pacing tip)',
+      withinTarget: within,
+    });
+    if (within) {
       earned += 3;
     } else if (wc >= 6 && wc <= 8) {
       earned += 2;
-      notes.push(`Part 1 reply ${idx + 1} (${wc}w) is slightly long—Engi pacing target is 1–5 words.`);
+      notes.push(`Part 1 reply ${idx + 1} (${wc}w) is slightly long for pacing—Engi recommends 1–5 words (official rule checks communicative clarity only).`);
     } else if (wc > 8) {
       earned += 1;
-      notes.push(`Part 1 reply ${idx + 1} (${wc}w) exceeds individual-word guidance—avoid extended sentences.`);
+      notes.push(`Part 1 reply ${idx + 1} (${wc}w) is an extended sentence—official guidance specifies individual words/short replies.`);
     } else {
       notes.push(`Part 1 reply ${idx + 1} is empty.`);
     }
@@ -174,21 +193,33 @@ export function computeLocalWritingSelfCheck(responses: {
 
   // Part 2: 20-30 words (15 pts)
   const p2 = checkWordLimit(responses.part2, 20, 30);
+  wordLimitBreakdown.push({
+    task: 'Part 2 Short Text',
+    wordCount: p2.count,
+    targetRange: '20–30w',
+    withinTarget: p2.status === 'within_limit',
+  });
   if (p2.status === 'within_limit') earned += 15;
   else if (p2.count >= 12) {
     earned += 9;
-    notes.push(`Part 2 word count (${p2.count}) is outside the 20-30 word target.`);
+    notes.push(`Part 2 word count (${p2.count}) is outside the 20–30 word target.`);
   } else {
-    notes.push('Part 2 needs a complete 20-30 word response.');
+    notes.push('Part 2 needs a complete 20–30 word response.');
   }
 
   // Part 3: 3 responses, 30-40 words each (30 pts)
   responses.part3.forEach((txt, idx) => {
     const chk = checkWordLimit(txt, 30, 40);
+    wordLimitBreakdown.push({
+      task: `Part 3 Question ${idx + 1}`,
+      wordCount: chk.count,
+      targetRange: '30–40w',
+      withinTarget: chk.status === 'within_limit',
+    });
     if (chk.status === 'within_limit') earned += 10;
     else if (chk.count >= 18) {
       earned += 6;
-      notes.push(`Part 3 Question ${idx + 1} (${chk.count} words) is outside the 30-40 word target.`);
+      notes.push(`Part 3 Question ${idx + 1} (${chk.count} words) is outside the 30–40 word target.`);
     } else {
       notes.push(`Part 3 Question ${idx + 1} is incomplete.`);
     }
@@ -196,22 +227,34 @@ export function computeLocalWritingSelfCheck(responses: {
 
   // Part 4 Informal: 40-50 words (15 pts)
   const p4i = checkWordLimit(responses.part4Informal, 40, 50);
+  wordLimitBreakdown.push({
+    task: 'Part 4 Informal Email',
+    wordCount: p4i.count,
+    targetRange: '40–50w',
+    withinTarget: p4i.status === 'within_limit',
+  });
   if (p4i.status === 'within_limit') earned += 15;
   else if (p4i.count >= 25) {
     earned += 9;
-    notes.push(`Part 4 Informal Email (${p4i.count} words) is outside the 40-50 word target.`);
+    notes.push(`Part 4 Informal Email (${p4i.count} words) is outside the 40–50 word target.`);
   } else {
-    notes.push('Part 4 Informal Email needs 40-50 words.');
+    notes.push('Part 4 Informal Email needs 40–50 words.');
   }
 
   // Part 4 Formal: 120-150 words (25 pts)
   const p4f = checkWordLimit(responses.part4Formal, 120, 150);
+  wordLimitBreakdown.push({
+    task: 'Part 4 Formal Email',
+    wordCount: p4f.count,
+    targetRange: '120–150w',
+    withinTarget: p4f.status === 'within_limit',
+  });
   if (p4f.status === 'within_limit') earned += 25;
   else if (p4f.count >= 80) {
     earned += 15;
-    notes.push(`Part 4 Formal Email (${p4f.count} words) is outside the 120-150 word target.`);
+    notes.push(`Part 4 Formal Email (${p4f.count} words) is outside the 120–150 word target.`);
   } else {
-    notes.push('Part 4 Formal Email needs 120-150 words.');
+    notes.push('Part 4 Formal Email needs 120–150 words.');
   }
 
   const pct = Math.min(max, Math.round(earned));
@@ -219,8 +262,9 @@ export function computeLocalWritingSelfCheck(responses: {
     estimatedPercent: pct,
     mechanicalCheckPercent: pct,
     disclaimer:
-      'Mechanical word-count and completion check only. Review your text with the Writing Workshop manual checklist and model answers to assess grammar, register, and relevance.',
+      'Mechanical word-count and completion check only (NOT grammar, register, or examiner grading). Verify intelligibility, grammar, cohesion, and tone using the Writing Workshop checklist and model answers.',
     notes,
+    wordLimitBreakdown,
   };
 }
 
@@ -228,41 +272,104 @@ export function resolveLessonIdForTopic(topic: string, skill?: string): number {
   const t = topic.toLowerCase();
 
   if (t.includes('structure') && (t.includes('exam') || t.includes('icap'))) return 1;
+  if (t.includes('diagnostic') || t.includes('baseline')) return 2;
+
+  // Writing & Exam Readiness topics (check specific multi-word topics before generic grammar/reading keywords)
+  if (t.includes('paired email')) return 32;
+  if (t.includes('writing fundamental') || t.includes('word-count control') || t.includes('rubric')) return 25;
+  if (t.includes('writing part 1')) return 26;
+  if (t.includes('writing part 2') || t.includes('word limit')) return 27;
+  if (t.includes('writing part 3')) return 28;
+  if (
+    t.includes('advanced writing') ||
+    t.includes('advanced sentence building') ||
+    t.includes('complex clause') ||
+    t.includes('sentence variety')
+  ) {
+    return 29;
+  }
+  if (t.includes('informal email')) return 30;
+  if (t.includes('formal email') || t.includes('email convention')) return 31;
+  if (t.includes('error analysis') || t.includes('trap') || t.includes('error')) return 33;
+  if (
+    t.includes('final exam') ||
+    t.includes('timing & strategy') ||
+    t.includes('readiness') ||
+    t.includes('mock') ||
+    t.includes('exam-day')
+  ) {
+    return 34;
+  }
+
+  // Reading topics
+  if (t.includes('reading part 1') || t.includes('sentence comprehension')) return 19;
+  if (t.includes('advanced text cohesion') || t.includes('reference chain') || t.includes('paragraph logic')) return 21;
+  if (t.includes('reading part 2') || t.includes('ordering')) return 20;
+  if (t.includes('reading part 4') || t.includes('heading')) return 23;
+  if (t.includes('reading part 3') || t.includes('opinion matching')) return 22;
+  if (
+    t.includes('timed reading') ||
+    (t.includes('reading') && (t.includes('speed') || t.includes('timing') || t.includes('integration')))
+  ) {
+    return 24;
+  }
+  if (
+    t.includes('reading fundamental') ||
+    t.includes('skimming') ||
+    t.includes('scanning') ||
+    t.includes('paraphrase')
+  ) {
+    return 18;
+  }
+  if (t.includes('cohesion')) return skill === 'grammar' || skill === 'writing' ? 29 : 20;
+
+  // Core Grammar topics (Lessons 3–12)
   if (t.includes('sentence construction') || t.includes('parts of speech') || t.includes('subject')) {
     if (t.includes('agreement') || t.includes('question')) return 8;
     return 3;
   }
-  if (t.includes('article') || t.includes('determiner') || t.includes('noun') || t.includes('uncountable')) return 4;
+  if (
+    t.includes('article') ||
+    t.includes('determiner') ||
+    t.includes('noun') ||
+    t.includes('uncountable') ||
+    t.includes('pronoun')
+  ) {
+    return 4;
+  }
   if (t.includes('present')) return 5;
   if (t.includes('past')) return 6;
   if (t.includes('future')) return 7;
   if (t.includes('agreement') || t.includes('indirect question') || t.includes('question')) return 8;
   if (t.includes('modal') || t.includes('conditional')) return 9;
-  if (t.includes('preposition') || t.includes('linking')) return 10;
-  if (t.includes('passive') || t.includes('reported') || t.includes('compar')) return 11;
-  if (t.includes('relative') || t.includes('gerund') || t.includes('infinitive') || t.includes('advanced grammar')) return 12;
+  if (t.includes('preposition') || t.includes('conjunction') || t.includes('linking') || t.includes('discourse linker')) {
+    return 10;
+  }
+  if (t.includes('adjective') || t.includes('adverb') || t.includes('compar')) return 11;
+  if (
+    t.includes('passive') ||
+    t.includes('reported') ||
+    t.includes('relative') ||
+    t.includes('gerund') ||
+    t.includes('infinitive') ||
+    t.includes('advanced grammar')
+  ) {
+    return 12;
+  }
 
-  if (t.includes('word famil') || t.includes('phrasal')) return 17;
+  // Core Vocabulary topics (Lessons 13–17)
+  if (t.includes('synonym') || t.includes('antonym') || t.includes('precision meaning')) return 13;
+  if (t.includes('definition') || t.includes('workplace')) return 14;
+  if (t.includes('word usage') || t.includes('context') || t.includes('confused pair')) return 15;
   if (t.includes('collocation') || t.includes('word pair')) return 16;
-  if (t.includes('definition') || t.includes('word usage') || t.includes('context')) return 15;
-  if (t.includes('synonym') || t.includes('antonym')) return 14;
-  if (t.includes('prefix') || t.includes('suffix') || t.includes('vocab system')) return 13;
+  if (t.includes('word famil') || t.includes('phrasal') || t.includes('affix') || t.includes('prefix') || t.includes('suffix')) {
+    return 17;
+  }
 
-  if (t.includes('reading part 1') || t.includes('sentence comprehension')) return 19;
-  if (t.includes('reading part 2') || t.includes('cohesion') || t.includes('ordering')) return 20;
-  if (t.includes('reading part 3') || t.includes('opinion matching')) return 22;
-  if (t.includes('reading part 4') || t.includes('heading') || t.includes('paraphrase')) return 23;
-  if (t.includes('reading') && (t.includes('speed') || t.includes('timing'))) return 24;
-
-  if (t.includes('writing part 1')) return 26;
-  if (t.includes('writing part 2') || t.includes('word limit')) return 27;
-  if (t.includes('writing part 3')) return 28;
-  if (t.includes('punctuation') || t.includes('sentence variety')) return 29;
-  if (t.includes('informal email')) return 30;
-  if (t.includes('formal email') || t.includes('register') || t.includes('email convention')) return 31;
-  if (t.includes('proofreading') || t.includes('editing')) return 32;
-  if (t.includes('trap') || t.includes('error')) return 33;
-  if (t.includes('readiness') || t.includes('mock')) return 34;
+  // Generic writing fallbacks
+  if (t.includes('punctuation')) return 29;
+  if (t.includes('register')) return 31;
+  if (t.includes('proofreading') || t.includes('editing')) return 33;
 
   if (skill === 'vocabulary') return 14;
   if (skill === 'reading') return 19;

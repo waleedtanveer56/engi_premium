@@ -78,7 +78,7 @@ export const LESSON_01_SUPPLEMENTS: MCQQuestion[] = [
     lessonId: 1,
     topic: 'ICAP ECS Exam Structure',
     difficulty: 'exam',
-    prompt: 'A trainee achieves Reading = 35 (B1) and Writing = 43 (B2). Under the official ICAP compensatory rule, which Core score guarantees passing?',
+    prompt: 'A trainee achieves Reading = 35 (B1) and Writing = 43 (B2). Under the official ICAP compensatory rule, which Core score brings the three-component average up to Reading’s B2 benchmark of 38?',
     options: ['36 (average = 38.0, meeting Reading B2 benchmark 38)', '30 (average = 36.0)', '34 (average = 37.33)'],
     correctIndex: 0,
     hint: 'When Reading is B1, the three-component average must reach at least Reading’s B2 benchmark (38).',

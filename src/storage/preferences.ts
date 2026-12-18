@@ -212,6 +212,11 @@ export interface DiagnosticReportData {
   readingPercent: number;
   writingPercent: number | null;
   writingAssessed?: boolean;
+  writingWordCount?: number;
+  writingInRecommendedRange?: boolean;
+  writingChecklistCompleted?: number;
+  writingChecklistTotal?: number;
+  writingStatusLabel?: string;
   strongAreas: string[];
   weakAreas: string[];
   recommendedLessons: number[];
@@ -219,20 +224,30 @@ export interface DiagnosticReportData {
   summary: string;
 }
 
+export function normalizeDiagnosticReport(parsed: DiagnosticReportData): DiagnosticReportData {
+  const writingAssessed =
+    typeof parsed.writingAssessed === 'boolean'
+      ? parsed.writingAssessed
+      : parsed.writingPercent !== null && parsed.writingPercent > 0;
+  const writingStatusLabel =
+    parsed.writingStatusLabel ??
+    (writingAssessed
+      ? 'Self-assessment only — not examiner graded'
+      : 'Optional sample skipped');
+  return {
+    ...parsed,
+    writingAssessed,
+    writingPercent: null,
+    writingStatusLabel,
+  };
+}
+
 export function getDiagnosticReport(): DiagnosticReportData | null {
   try {
     const raw = readScopedItem(LEGACY_KEYS.DIAGNOSTIC_REPORT);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as DiagnosticReportData;
-    const writingAssessed =
-      typeof parsed.writingAssessed === 'boolean'
-        ? parsed.writingAssessed
-        : parsed.writingPercent !== null && parsed.writingPercent > 0;
-    return {
-      ...parsed,
-      writingAssessed,
-      writingPercent: writingAssessed ? parsed.writingPercent : null,
-    };
+    return normalizeDiagnosticReport(parsed);
   } catch {
     return null;
   }

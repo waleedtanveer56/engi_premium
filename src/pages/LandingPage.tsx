@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ClipboardCheck,
   Clock,
+  ExternalLink,
   PenTool,
   ShieldCheck,
   Target,
@@ -172,6 +173,26 @@ export function LandingPage({ isAuthenticated, onSignIn, onOpenApp }: Props) {
                 <span>Official B2 Benchmarks</span>
                 <span className="font-mono text-[#E8D19A] tabular-nums">Reading 38 · Writing 40</span>
               </div>
+
+              <div className="pt-2 border-t border-[#303034] space-y-2">
+                <p className="text-[11px] font-mono uppercase tracking-wider text-[#A7A29A]">
+                  Verify Directly With Official Sources
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {OFFICIAL_ICAP_ECS_GUIDE.officialLinks.slice(0, 5).map((link) => (
+                    <a
+                      key={link.url}
+                      href={link.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#111214] border border-[#303034] hover:border-[#D6B15A] text-[11px] text-[#F2EBDD] transition-colors"
+                    >
+                      <span>{link.title.replace('ICAP ', '').replace(' (PDF — Nov 3, 2026)', '').replace(' (PDF)', '')}</span>
+                      <ExternalLink className="w-3 h-3 text-[#D6B15A] shrink-0" aria-hidden="true" />
+                    </a>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -313,6 +334,7 @@ export function LandingPage({ isAuthenticated, onSignIn, onOpenApp }: Props) {
                   <button
                     key={opt}
                     type="button"
+                    aria-pressed={isSelected}
                     onClick={() => setSamplePicked(idx)}
                     className={`py-3 px-4 rounded-xl border text-sm font-medium text-left transition-colors cursor-pointer ${style}`}
                   >
@@ -406,6 +428,8 @@ export function LandingPage({ isAuthenticated, onSignIn, onOpenApp }: Props) {
                 <div key={item.q} className="bg-[#18191C] border border-[#303034] rounded-xl overflow-hidden">
                   <button
                     type="button"
+                    aria-expanded={open}
+                    aria-controls={`faq-panel-${idx}`}
                     onClick={() => setOpenFaq(open ? null : idx)}
                     className="w-full px-5 py-4 text-left flex items-center justify-between gap-4 cursor-pointer"
                   >
@@ -417,7 +441,10 @@ export function LandingPage({ isAuthenticated, onSignIn, onOpenApp }: Props) {
                     />
                   </button>
                   {open && (
-                    <div className="px-5 pb-4 text-sm text-[#A7A29A] leading-relaxed border-t border-[#303034]/60 pt-3">
+                    <div
+                      id={`faq-panel-${idx}`}
+                      className="px-5 pb-4 text-sm text-[#A7A29A] leading-relaxed border-t border-[#303034]/60 pt-3"
+                    >
                       {item.a}
                     </div>
                   )}

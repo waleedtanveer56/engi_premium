@@ -196,10 +196,74 @@ export const OFFICIAL_ICAP_ECS_GUIDE = {
   faqDate: 'November 3, 2026',
   lastVerifiedDate: 'December 2026',
   officialSources: [
-    'ICAP English Communication Skills Syllabus',
+    'ICAP English Communication Skills Course Resource Portal',
+    'ICAP English Communication Skills Syllabus (PDF)',
     'ICAP ECS Official FAQs (dated November 3, 2026)',
-    'ICAP Official ECS Practice Test',
-    'British Council Aptis General Practice Test & Writing Marking Scales',
+    'ICAP Official ECS Practice Test & Writing Answer Key',
+    'British Council Aptis General Official Overview & Marking Scales',
+    'British Council – EAQUALS Core Inventory for General English',
+  ],
+  officialLinks: [
+    {
+      title: 'ICAP English Communication Skills Resource Page',
+      organisation: 'ICAP',
+      category: 'Official ICAP Specification',
+      url: 'https://icap.org.pk/students/study-resources/english-communication-skills-course/',
+    },
+    {
+      title: 'ICAP ECS Syllabus (PDF)',
+      organisation: 'ICAP',
+      category: 'Official ICAP Specification',
+      url: 'https://icap.org.pk/view/?add=per/students/edu-training/english-skills/&file=English-Communication-Skills-Syllabus.pdf',
+    },
+    {
+      title: 'ICAP ECS Official FAQs (PDF — Nov 3, 2026)',
+      organisation: 'ICAP',
+      category: 'Official ICAP Specification',
+      url: 'https://icap.org.pk/view/?add=per/students/edu-training/english-skills/&file=faqs.pdf',
+    },
+    {
+      title: 'ICAP Official ECS Practice Test (PDF)',
+      organisation: 'ICAP',
+      category: 'Official ICAP Specification',
+      url: 'https://icap.org.pk/view/?add=per/students/edu-training/english-skills/&file=practice-test-english-communication-course.pdf',
+    },
+    {
+      title: 'British Council Aptis General Overview',
+      organisation: 'British Council',
+      category: 'Official British Council Resource',
+      url: 'https://www.britishcouncil.org/exam/aptis',
+    },
+    {
+      title: 'Aptis General Answer Key — Grammar & Vocabulary (PDF)',
+      organisation: 'British Council',
+      category: 'Official British Council Resource',
+      url: 'https://www.britishcouncil.org/sites/default/files/aptis_general_-_practice_test_answer_key_grammar_and_vocabulary_0.pdf',
+    },
+    {
+      title: 'Aptis General Answer Key — Reading (PDF)',
+      organisation: 'British Council',
+      category: 'Official British Council Resource',
+      url: 'https://www.britishcouncil.org/sites/default/files/aptis_general_-_practice_test_answer_key_reading.pdf',
+    },
+    {
+      title: 'Aptis General Answer Key — Writing (PDF)',
+      organisation: 'British Council',
+      category: 'Official British Council Resource',
+      url: 'https://www.britishcouncil.org/sites/default/files/aptis_general_-_practice_test_answer_key_writing.pdf',
+    },
+    {
+      title: 'British Council – EAQUALS Core Inventory for General English',
+      organisation: 'British Council / EAQUALS',
+      category: 'Official Curriculum Reference',
+      url: 'https://www.teachingenglish.org.uk/article/british-council-eaquals-core-inventory-general-english',
+    },
+  ],
+  engiPacingTips: [
+    'Writing Part 1: Keep replies to 1–5 clear words in <=3 minutes so you reserve ~30 minutes for Part 4 (the official prompt asks for individual words/short messages without full sentences).',
+    'Core (25 min): Spend ~30 seconds per question so all 50 items receive an answer without rushing.',
+    'Reading (35 min): Complete Parts 1–2 inside ~11 minutes to preserve ~24 minutes for Reading Part 3 (4 opinions) and Part 4 (750-word passage).',
+    'Self-Checks & Bands: Engi performance bands (Foundation to Practice Ready) and word-count checks are internal study aids—not official Aptis scores or examiner grading.',
   ],
   components: [
     {
@@ -217,7 +281,7 @@ export const OFFICIAL_ICAP_ECS_GUIDE = {
     {
       name: 'Writing',
       minutes: 50,
-      tasks: 'Part 1: 5 text messages — official syllabus specifies individual words with no extended sentence writing (Engi pacing tip: 1–5 words each in <=3 min) · Part 2: 20–30 words · Part 3: 3 questions (30–40 words each) · Part 4: Informal email (40–50 words) + Formal email (120–150 words) reacting to the same change.',
+      tasks: 'Part 1: 5 text messages (individual words, no extended sentence writing) · Part 2: 20–30 words · Part 3: 3 questions (30–40 words each) · Part 4: Informal email (40–50 words) + Formal email (120–150 words) reacting to the same change.',
       purpose: 'Examiner-marked assessment. Part 1 (0–3 scale) checks task fulfilment and communicative competence (spelling/capitalisation/grammar are not penalised there); Parts 2–4 assess task fulfilment, grammatical accuracy and range, vocabulary, cohesion, punctuation, spelling, and register.',
     },
   ],

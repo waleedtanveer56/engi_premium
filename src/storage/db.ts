@@ -413,7 +413,7 @@ export async function recordStudyActivity(minutesDelta: number, questionsDelta: 
   } else {
     await db.studyActivity.put({
       date: today,
-      minutesStudied: Math.max(1, minutesDelta),
+      minutesStudied: Math.max(0, minutesDelta),
       questionsAnswered: questionsDelta,
       lessonsTouched: lessonId ? [lessonId] : [],
     });

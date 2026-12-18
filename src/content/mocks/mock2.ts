@@ -5,7 +5,7 @@ export const MOCK_2: MockExamDefinition = {
   number: 2,
   title: 'Complete Mock 2 — Progression Challenge',
   theme: 'Community Learning and Sustainability Club',
-  difficultyLabel: 'Upper-Intermediate to B2+ Calibration',
+  difficultyLabel: 'Upper-Intermediate Practice Set',
   description:
     'Independent 110-minute ICAP ECS simulation centred on a Community Learning and Sustainability Club, with completely fresh Core, Reading, and Writing items.',
   core: {

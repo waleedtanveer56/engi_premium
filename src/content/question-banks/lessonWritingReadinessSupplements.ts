@@ -737,7 +737,7 @@ export const LESSON_WRITING_READINESS_SUPPLEMENTS: MCQQuestion[] = [
     ],
     correctIndex: 0,
     hint: 'Each member asks a separate question expecting its own 30–40 word reply.',
-    explanation: 'Official guidelines require answering all three questions individually at 30–40 words each; skipping one caps your band.',
+    explanation: 'Official guidelines require answering all three questions individually at 30–40 words each; skipping one weakens Task Fulfilment across Part 3.',
     ruleTested: 'Part 3 full three-question completion',
   },
   {
@@ -1289,7 +1289,7 @@ export const LESSON_WRITING_READINESS_SUPPLEMENTS: MCQQuestion[] = [
     ],
     correctIndex: 0,
     hint: 'Follow the 4-Move Informal Template.',
-    explanation: 'The 4-move structure fits comfortably inside 42–48 words and guarantees you react to the exact change and engage your friend.',
+    explanation: 'The 4-move structure fits comfortably inside 42–48 words and helps ensure you react clearly to the exact change and engage your friend.',
     ruleTested: '4-move informal email structure',
   },
   {

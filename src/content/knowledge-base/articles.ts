@@ -393,7 +393,7 @@ export const KNOWLEDGE_BASE_ARTICLES: KnowledgeBaseArticle[] = [
     tags: ['part 2', 'part 3', 'A-R formula', 'A-R-E formula', 'social network'],
     summary: 'Simple paragraph structures that keep short and forum answers direct, linked, and within word limits.',
     explanation:
-      'Because word budgets in Part 2 and Part 3 are tight, every sentence must earn its place. Structured mini-formulas prevent off-topic introductions while guaranteeing complete answers and clear linking.',
+      'Because word budgets in Part 2 and Part 3 are tight, every sentence must earn its place. Structured mini-formulas prevent off-topic introductions while supporting complete answers and clear linking.',
     keyRules: [
       'Part 2 A-R Formula (Answer + Reason/Detail): Sentence 1 answers directly; Sentence 2 adds one specific reason or goal.',
       'Part 3 A-R-E Formula (Answer + Reason + Example/Nuance): Answer clearly in sentence 1, explain why with a connector ("because", "since"), add a concrete example or concession ("However").',

@@ -283,7 +283,11 @@ export function generateStudyRecommendations(input: StudyPlannerInput): StudyPla
 
   const repeatedTopic = Array.from(topicErrors.entries()).sort((a, b) => b[1].count - a[1].count)[0];
   if (repeatedTopic && repeatedTopic[1].count >= 2) {
-    pushLesson(repeatedTopic[1].lessonId);
+    const targetRepeatedLesson =
+      repeatedTopic[1].lessonId === 2
+        ? resolveLessonIdForTopic(repeatedTopic[0], repeatedTopic[1].skill)
+        : repeatedTopic[1].lessonId;
+    pushLesson(targetRepeatedLesson);
     recommendations.push({
       id: 'rec-repeated-errors',
       priority: 'high',

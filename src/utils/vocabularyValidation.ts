@@ -62,10 +62,12 @@ const ALLOWED_SUPERFICIAL_PAIRS = new Set([
   'breath|breathe',
   'cloth|clothe',
   'beside|besides',
-  'later|latter',
   'custom|customs',
   'minute|minutes',
 ]);
+
+const UNINTENDED_US_SPELLING_RE =
+  /\b(color|colors|colored|center|centers|centered|analyze|analyzes|analyzed|organize|organizes|organized|canceled|favor|favors|favored|defense|labor|neighbor|behavior)\b/i;
 
 export function validateVocabularyDataset(
   entries: VocabularyEntry[] = VOCABULARY_ENTRIES,
@@ -140,6 +142,14 @@ export function validateVocabularyDataset(
 
     if (!Array.isArray(entry.tags) || entry.tags.length === 0) {
       errors.push(`Entry "${entry.word}" must include at least one tag.`);
+    }
+
+    if (entry.entryType !== 'word_pair') {
+      const textToCheck = [entry.word, entry.definition, entry.example].join(' ');
+      const usMatch = textToCheck.match(UNINTENDED_US_SPELLING_RE);
+      if (usMatch) {
+        errors.push(`Entry "${entry.word}" (${entry.id}) contains US spelling "${usMatch[0]}"; use British English.`);
+      }
     }
 
     if (entry.entryType === 'word_pair' && (!entry.contrastiveExample || entry.contrastiveExample.trim().length < 8)) {

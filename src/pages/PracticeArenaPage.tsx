@@ -117,6 +117,10 @@ export function PracticeArenaPage({
   }, [secondsLeft, submitted, activeQuestions]);
 
   const fullMcqPool = useMemo(() => [...ALL_MCQ_BANK, ...READING_PART1_BANK], []);
+  const languageMcqPool = useMemo(
+    () => fullMcqPool.filter((q) => q.lessonId !== 1),
+    [fullMcqPool]
+  );
 
   const startDrill = async (selectedMode: PracticeMode = mode) => {
     setInfoNotice(null);
@@ -125,9 +129,12 @@ export function PracticeArenaPage({
       return;
     }
 
+    const desiredCount = selectedMode === 'timed' ? 15 : selectedMode === 'daily' ? 10 : count;
     let pool: MCQQuestion[] = [];
+    let prioritizedWeakIds: Set<string> | null = null;
+
     if (selectedMode === 'grammar') {
-      pool = CORE_GRAMMAR_BANK;
+      pool = CORE_GRAMMAR_BANK.filter((q) => q.lessonId >= 3);
     } else if (selectedMode === 'vocabulary') {
       pool = CORE_VOCABULARY_BANK;
     } else if (selectedMode === 'collocations') {
@@ -153,10 +160,19 @@ export function PracticeArenaPage({
       }
       const errIds = new Set(errs.map((e) => e.questionId));
       const topicMatches = fullMcqPool.filter((q) => weakTopics.has(q.topic) && !errIds.has(q.id));
-      pool = topicMatches.length >= 5 ? topicMatches : fullMcqPool;
       if (weakTopics.size === 0) {
+        pool = languageMcqPool;
         setInfoNotice('No unresolved weak topics or sub-75% quizzes yet — launching a balanced diagnostic mix across all Core skills.');
+      } else if (topicMatches.length === 0) {
+        pool = languageMcqPool;
+        setInfoNotice(`All fresh bank items for your ${weakTopics.size} weak topic(s) have already been attempted — launching a balanced cross-skill review.`);
+      } else if (topicMatches.length < desiredCount) {
+        prioritizedWeakIds = new Set(topicMatches.map((q) => q.id));
+        const fill = languageMcqPool.filter((q) => !prioritizedWeakIds!.has(q.id));
+        pool = [...topicMatches, ...fill];
+        setInfoNotice(`Including all ${topicMatches.length} fresh item(s) across ${weakTopics.size} weak topic(s) plus mixed reinforcement to complete your set.`);
       } else {
+        pool = topicMatches;
         setInfoNotice(`Targeting ${weakTopics.size} weak topic(s) from your Error Notebook and quiz history with fresh questions.`);
       }
     } else if (selectedMode === 'mistakes') {
@@ -165,23 +181,36 @@ export function PracticeArenaPage({
       const matched = fullMcqPool.filter((q) => errIds.has(q.id));
       if (matched.length === 0) {
         setInfoNotice('Your Error Notebook has zero unresolved MCQ mistakes right now — launching a fresh mixed review.');
-        pool = fullMcqPool;
+        pool = languageMcqPool;
       } else {
         pool = matched;
       }
     } else if (selectedMode === 'daily') {
       const profileSeed = getStudentProfile()?.email || getStudentProfile()?.crn || 'student';
-      pool = selectDailyQuestions(fullMcqPool, getLocalDateKey(), profileSeed, 10);
+      pool = selectDailyQuestions(languageMcqPool, getLocalDateKey(), profileSeed, 10);
     } else {
-      pool = fullMcqPool;
+      pool = languageMcqPool;
     }
 
     if (difficulty !== 'all' && selectedMode !== 'mistakes' && selectedMode !== 'daily') {
       const diffFiltered = pool.filter((q) => q.difficulty === difficulty);
-      if (diffFiltered.length > 0) pool = diffFiltered;
+      if (diffFiltered.length > 0) {
+        pool = diffFiltered;
+        if (diffFiltered.length < desiredCount) {
+          setInfoNotice(
+            (prev) =>
+              prev ||
+              `Showing all ${diffFiltered.length} available ${difficulty}-level item(s) in this mode.`
+          );
+        }
+      } else {
+        setInfoNotice(
+          (prev) =>
+            prev ||
+            `No ${difficulty}-level items matched this mode — showing all difficulty levels instead.`
+        );
+      }
     }
-
-    const desiredCount = selectedMode === 'timed' ? 15 : selectedMode === 'daily' ? 10 : count;
 
     // Prioritise unseen questions cleanly using Fisher-Yates shuffle
     let seenIds = new Set<string>();
@@ -212,6 +241,14 @@ export function PracticeArenaPage({
       const combinedIds = new Set([...gPick, ...vPick, ...rPick].map((q) => q.id));
       const fill = pickWithUnseenPriority(pool.filter((q) => !combinedIds.has(q.id)), desiredCount);
       selectedQuestions = fisherYatesShuffle([...gPick, ...vPick, ...rPick, ...fill]).slice(0, Math.min(desiredCount, pool.length));
+    } else if (prioritizedWeakIds) {
+      const priorityPool = pool.filter((q) => prioritizedWeakIds!.has(q.id));
+      const fallbackPool = pool.filter((q) => !prioritizedWeakIds!.has(q.id));
+      const fillNeeded = Math.max(0, desiredCount - priorityPool.length);
+      selectedQuestions = [
+        ...fisherYatesShuffle(priorityPool),
+        ...pickWithUnseenPriority(fallbackPool, fillNeeded),
+      ].slice(0, Math.min(desiredCount, pool.length));
     } else {
       selectedQuestions = pickWithUnseenPriority(pool, desiredCount);
     }

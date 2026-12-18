@@ -3,6 +3,7 @@ import {
   BookOpen,
   CheckCircle2,
   Clock,
+  ExternalLink,
   FileText,
   Layers,
   RotateCw,
@@ -384,9 +385,14 @@ export function CoursePage({ onOpenLesson, onOpenVocabulary }: Props) {
         <div className="space-y-5">
           <div className="bg-[#18191C] border border-[#303034] rounded-2xl p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-display text-2xl text-[#E8D19A]">
-                Official ICAP ECS Exam Specification (110 Minutes)
-              </h2>
+              <div className="space-y-1">
+                <span className="inline-block text-[11px] font-mono uppercase tracking-wider px-2.5 py-0.5 rounded bg-[#43A779]/15 border border-[#43A779]/40 text-[#43A779]">
+                  Official Specification
+                </span>
+                <h2 className="font-display text-2xl text-[#E8D19A]">
+                  Official ICAP ECS Exam Specification (110 Minutes)
+                </h2>
+              </div>
               <span className="text-xs font-mono text-[#A7A29A]">
                 Verified {OFFICIAL_ICAP_ECS_GUIDE.lastVerifiedDate} · ICAP FAQ: {OFFICIAL_ICAP_ECS_GUIDE.faqDate}
               </span>
@@ -406,7 +412,12 @@ export function CoursePage({ onOpenLesson, onOpenVocabulary }: Props) {
           </div>
 
           <div className="bg-[#18191C] border border-[#303034] rounded-2xl p-6 space-y-4">
-            <h3 className="font-display text-xl text-[#F2EBDD]">Official Passing Routes</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-display text-xl text-[#F2EBDD]">Official Passing Routes</h3>
+              <span className="text-[11px] font-mono uppercase tracking-wider px-2.5 py-0.5 rounded bg-[#43A779]/15 border border-[#43A779]/40 text-[#43A779]">
+                ICAP FAQ Verified
+              </span>
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {OFFICIAL_ICAP_ECS_GUIDE.passingRoutes.map((route) => (
                 <div key={route.title} className="bg-[#111214] border border-[#303034] rounded-xl p-4 space-y-1.5">
@@ -418,15 +429,53 @@ export function CoursePage({ onOpenLesson, onOpenVocabulary }: Props) {
             <p className="text-xs text-[#F2EBDD] bg-[#111214] border border-[#303034] rounded-xl p-4 leading-relaxed">
               {OFFICIAL_ICAP_ECS_GUIDE.reportNote}
             </p>
-            <div className="bg-[#111214] border border-[#303034] rounded-xl p-4 space-y-1.5">
-              <p className="text-xs font-semibold text-[#E8D19A]">Official Authority Sources Checked</p>
-              <ul className="list-disc pl-4 text-xs text-[#A7A29A] space-y-0.5">
-                {OFFICIAL_ICAP_ECS_GUIDE.officialSources.map((src) => (
-                  <li key={src}>{src}</li>
-                ))}
-              </ul>
+          </div>
+
+          <div className="bg-[#18191C] border border-[#303034] rounded-2xl p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-display text-xl text-[#F2EBDD]">
+                Engi Premium Pacing &amp; Study Recommendations
+              </h3>
+              <span className="text-[11px] font-mono uppercase tracking-wider px-2.5 py-0.5 rounded bg-[#D6B15A]/15 border border-[#D6B15A]/40 text-[#D6B15A]">
+                Engi Study Tips
+              </span>
             </div>
             <p className="text-xs text-[#A7A29A] leading-relaxed">
+              These practical pacing targets and self-check scales are Engi Premium study strategies—they complement, rather than replace, official ICAP and British Council rules.
+            </p>
+            <ul className="space-y-2 text-xs text-[#F2EBDD] bg-[#111214] border border-[#303034] rounded-xl p-4 list-disc pl-6">
+              {OFFICIAL_ICAP_ECS_GUIDE.engiPacingTips.map((tip) => (
+                <li key={tip} className="leading-relaxed">{tip}</li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="bg-[#18191C] border border-[#303034] rounded-2xl p-6 space-y-4">
+            <h3 className="font-display text-xl text-[#E8D19A]">
+              Verified Official ICAP &amp; British Council Sources
+            </h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {OFFICIAL_ICAP_ECS_GUIDE.officialLinks.map((link) => (
+                <a
+                  key={link.url}
+                  href={link.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="bg-[#111214] border border-[#303034] hover:border-[#D6B15A] rounded-xl p-3.5 flex items-start justify-between gap-3 transition-colors"
+                >
+                  <div className="space-y-0.5 min-w-0">
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-[#D6B15A] block">
+                      {link.organisation} · {link.category}
+                    </span>
+                    <span className="text-xs font-medium text-[#F2EBDD] block leading-snug">
+                      {link.title}
+                    </span>
+                  </div>
+                  <ExternalLink className="w-3.5 h-3.5 text-[#D6B15A] shrink-0 mt-1" aria-hidden="true" />
+                </a>
+              ))}
+            </div>
+            <p className="text-xs text-[#A7A29A] leading-relaxed pt-1 border-t border-[#303034]">
               {OFFICIAL_ICAP_ECS_GUIDE.disclaimer}
             </p>
           </div>

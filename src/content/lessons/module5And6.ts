@@ -163,7 +163,7 @@ export const MODULE_5_AND_6_LESSONS: Lesson[] = [
     ],
     whatYouWillLearn: [
       'The 2-Sentence Formula for hitting 24–28 words cleanly every time',
-      'Comparing Weak (A2) vs. Acceptable (B1) vs. Strong (B2+) Part 2 models',
+      'Comparing Weak, Acceptable, and Strong Part 2 model responses cleanly',
       'Live word-count self-editing before submitting',
     ],
     beginnerIntro:
@@ -236,11 +236,11 @@ export const MODULE_5_AND_6_LESSONS: Lesson[] = [
     ],
     whatYouWillLearn: [
       'The A-R-E structure (Answer + Reason + Example/Detail) for effortless 34–38 word responses',
-      'Why skipping or rushing Question 3 drops Part 3 from B2 to B1.1 immediately',
+      'Why skipping or rushing Question 3 weakens Task Fulfilment across the entire Part 3 section',
       'Balancing natural friendliness with accurate grammar and punctuation',
     ],
     beginnerIntro:
-      'In Writing Part 3, three fellow club or course members post questions in a social-network forum, and you must reply to ALL THREE within ~10 minutes (30–40 words per reply). Notice the official Aptis rubric: answering all three questions on topic with clean grammar, varied vocabulary, and simple cohesion pushes you to B2+, whereas leaving one question off-topic or thin immediately caps your band. Use the A-R-E template below so every reply hits 33–38 words smoothly.',
+      'In Writing Part 3, three fellow club or course members post questions in a social-network forum, and you must reply to ALL THREE within ~10 minutes (30–40 words per reply). Notice the core Aptis Writing criteria: answering all three questions clearly on topic with clean grammar, varied vocabulary, and logical cohesion is essential for strong Writing marks, whereas leaving one question off-topic or incomplete weakens Task Fulfilment across Part 3. Use the A-R-E template below so every reply hits 33–38 words smoothly.',
     urduIntroNote:
       'Writing Part 3 میں تین مختلف سوالات کے 30 سے 40 الفاظ میں الگ الگ جوابات دینے ہوتے ہیں۔ ہر جواب میں تین چیزیں شامل کریں: براہِ راست جواب (Answer) + وجہ (Reason) + مختصر مثال (Example)۔ تینوں سوالات کا مکمل جواب دینا لازمی ہے۔',
     concepts: [

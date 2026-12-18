@@ -103,6 +103,7 @@ export function ExamEnginePage({
   const startedAtRef = useRef<string>(new Date().toISOString());
   const savedRecordIdRef = useRef<number | null>(null);
   const advancingRef = useRef(false);
+  const submittingRef = useRef(false);
 
   // Check IndexedDB for recoverable active session
   useEffect(() => {
@@ -272,6 +273,8 @@ export function ExamEnginePage({
     readingP4Answers: Record<string, string>;
     writingAnswers: ActiveExamSession['writingAnswers'];
   }) => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setConfirmModal(null);
     const useCore = override?.coreAnswers ?? coreAnswers;
     const useRP1 = override?.readingP1Answers ?? readingP1Answers;
@@ -449,15 +452,20 @@ export function ExamEnginePage({
       recommendedLessons: Array.from(recommendedLessonSet).slice(0, 5),
     };
 
-    const insertedId = await db.mockAttempts.add(record);
-    savedRecordIdRef.current = typeof insertedId === 'number' ? insertedId : null;
-    await db.activeExamSessions.delete(examId);
-    await recordStudyActivity(Math.max(5, Math.round(elapsedSeconds / 60)), (coreData ? 50 : 0) + (readingData ? 29 : 0));
+    try {
+      const insertedId = await db.mockAttempts.add(record);
+      savedRecordIdRef.current = typeof insertedId === 'number' ? insertedId : null;
+      await db.activeExamSessions.delete(examId);
+      await recordStudyActivity(Math.max(5, Math.round(elapsedSeconds / 60)), (coreData ? 50 : 0) + (readingData ? 29 : 0));
 
-    setMissedMcqs(missedList);
-    setFinalReport({ ...record, id: savedRecordIdRef.current ?? undefined });
-    setPhase('results');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+      setMissedMcqs(missedList);
+      setFinalReport({ ...record, id: savedRecordIdRef.current ?? undefined });
+      setPhase('results');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (err) {
+      submittingRef.current = false;
+      throw err;
+    }
   };
 
   // ==================== PHASE 1: PRE-EXAM BRIEFING ====================
@@ -553,7 +561,7 @@ export function ExamEnginePage({
             </div>
             <div className="text-right">
               <p className="text-xs uppercase tracking-wider text-[#A7A29A]">
-                {writingOnlyExam ? 'Word-Limit Compliance' : 'Objective Accuracy Score'}
+                {writingOnlyExam ? 'Mechanical Word-Limit Fit' : 'Objective Accuracy Score'}
               </p>
               <p className="font-display text-4xl font-semibold text-[#E8D19A] tabular-nums">
                 {writingOnlyExam
@@ -566,7 +574,7 @@ export function ExamEnginePage({
                 </p>
               ) : (
                 <p className="text-[11px] text-[#A7A29A]">
-                  Word check only · Use the manual checklist below
+                  Word count &amp; completion only (not examiner graded) · Use manual checklist below
                 </p>
               )}
             </div>

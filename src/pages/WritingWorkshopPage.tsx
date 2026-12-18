@@ -853,7 +853,7 @@ export function WritingWorkshopPage({ initialTab = 'studio' }: Props) {
 
                 <div className="bg-[#111214] border border-[#43A779]/50 rounded-xl p-4 space-y-1.5">
                   <span className="text-[11px] font-mono uppercase text-[#43A779]">
-                    Strong B2/C1 Model Reference
+                    Strong Model Reference (Target Tone &amp; Accuracy)
                   </span>
                   <p className="text-xs sm:text-sm text-[#F2EBDD] whitespace-pre-line leading-relaxed">
                     {currentMeta.modelStrong}
