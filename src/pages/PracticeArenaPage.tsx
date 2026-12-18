@@ -30,9 +30,17 @@ import {
 } from '../content/question-banks/readingTasks';
 import { useSpeechSynthesis } from '../hooks/useSpeechSynthesis';
 import { db, logMistakeToNotebook, recordStudyActivity } from '../storage/db';
+import { getStudentProfile } from '../storage/preferences';
 import type { DifficultyLevel, MCQQuestion } from '../types';
 import { getLocalDateKey } from '../utils/date';
-import { formatDuration, getEngiPerformanceBand, gradeMCQSet } from '../utils/scoring';
+import {
+  fisherYatesShuffle,
+  formatDuration,
+  getEngiPerformanceBand,
+  gradeMCQSet,
+  resolveLessonIdForTopic,
+  selectDailyQuestions,
+} from '../utils/scoring';
 
 export type PracticeMode =
   | 'grammar'
@@ -61,7 +69,7 @@ const MODES: Array<{ id: PracticeMode; label: string; desc: string }> = [
   { id: 'collocations', label: 'Collocations Practice', desc: 'Word pairs, Make/Do/Take & business phrases' },
   { id: 'reading', label: 'Reading Practice (Parts 1–4)', desc: 'Sentence gaps, ordering, opinions & 750w headings' },
   { id: 'writing', label: 'Writing Workshop (Parts 1–4)', desc: 'Draft with word limits, checklists & model answers' },
-  { id: 'mixed', label: 'Mixed ICAP ECS Drill', desc: 'Balanced Grammar, Vocabulary & Reading Part 1 mix' },
+  { id: 'mixed', label: 'Mixed Practice Drill', desc: 'Weighted cross-skill drill (45% Grammar, 45% Vocab, 10% Reading P1)' },
   { id: 'timed', label: 'Timed Exam Sprint', desc: '15 items under strict 7:30 countdown pacing' },
   { id: 'weak', label: 'Weak Topics Drill', desc: 'Fresh questions targeting your lowest-scoring topics' },
   { id: 'mistakes', label: 'Previous Mistakes Review', desc: 'Re-attempt unresolved entries from Error Notebook' },
@@ -133,15 +141,23 @@ export function PracticeArenaPage({
     } else if (selectedMode === 'reading') {
       pool = READING_PART1_BANK;
     } else if (selectedMode === 'weak') {
-      const errs = await db.errorRecords.filter((e) => !e.resolved).toArray();
-      const weakTopics = new Set(errs.map((e) => e.topic));
+      const [errs, recentAttempts] = await Promise.all([
+        db.errorRecords.filter((e) => !e.resolved).toArray(),
+        db.quizAttempts.toArray(),
+      ]);
+      const weakTopics = new Set<string>(errs.map((e) => e.topic));
+      for (const att of recentAttempts) {
+        if (att.accuracyPercent < 75 && att.weakTopics) {
+          for (const wt of att.weakTopics) weakTopics.add(wt);
+        }
+      }
       const errIds = new Set(errs.map((e) => e.questionId));
       const topicMatches = fullMcqPool.filter((q) => weakTopics.has(q.topic) && !errIds.has(q.id));
       pool = topicMatches.length >= 5 ? topicMatches : fullMcqPool;
-      if (errs.length === 0) {
-        setInfoNotice('No unresolved weak topics yet — launching a balanced diagnostic mix across all Core skills.');
+      if (weakTopics.size === 0) {
+        setInfoNotice('No unresolved weak topics or sub-75% quizzes yet — launching a balanced diagnostic mix across all Core skills.');
       } else {
-        setInfoNotice(`Targeting ${weakTopics.size} weak topic(s) with fresh unseen questions.`);
+        setInfoNotice(`Targeting ${weakTopics.size} weak topic(s) from your Error Notebook and quiz history with fresh questions.`);
       }
     } else if (selectedMode === 'mistakes') {
       const errs = await db.errorRecords.filter((e) => !e.resolved).toArray();
@@ -154,9 +170,8 @@ export function PracticeArenaPage({
         pool = matched;
       }
     } else if (selectedMode === 'daily') {
-      const daySeed = Number(getLocalDateKey().replace(/-/g, ''));
-      const offset = daySeed % Math.max(1, fullMcqPool.length - 10);
-      pool = [...fullMcqPool.slice(offset), ...fullMcqPool.slice(0, offset)];
+      const profileSeed = getStudentProfile()?.email || getStudentProfile()?.crn || 'student';
+      pool = selectDailyQuestions(fullMcqPool, getLocalDateKey(), profileSeed, 10);
     } else {
       pool = fullMcqPool;
     }
@@ -167,12 +182,51 @@ export function PracticeArenaPage({
     }
 
     const desiredCount = selectedMode === 'timed' ? 15 : selectedMode === 'daily' ? 10 : count;
-    const shuffled =
-      selectedMode === 'daily'
-        ? pool.slice(0, desiredCount)
-        : [...pool].sort(() => Math.random() - 0.5).slice(0, Math.min(desiredCount, pool.length));
 
-    setActiveQuestions(shuffled);
+    // Prioritise unseen questions cleanly using Fisher-Yates shuffle
+    let seenIds = new Set<string>();
+    try {
+      const rawSeen = window.localStorage.getItem('engi_seen_practice_ids_v1');
+      if (rawSeen) seenIds = new Set(JSON.parse(rawSeen) as string[]);
+    } catch {
+      // ignore storage failure
+    }
+
+    const pickWithUnseenPriority = (source: MCQQuestion[], target: number): MCQQuestion[] => {
+      const unseen = fisherYatesShuffle(source.filter((q) => !seenIds.has(q.id)));
+      if (unseen.length >= target) return unseen.slice(0, target);
+      const seen = fisherYatesShuffle(source.filter((q) => seenIds.has(q.id)));
+      return [...unseen, ...seen].slice(0, Math.min(target, source.length));
+    };
+
+    let selectedQuestions: MCQQuestion[];
+    if (selectedMode === 'daily') {
+      selectedQuestions = pool.slice(0, desiredCount);
+    } else if (selectedMode === 'mixed') {
+      const gTarget = Math.max(1, Math.round(desiredCount * 0.45));
+      const vTarget = Math.max(1, Math.round(desiredCount * 0.45));
+      const rTarget = Math.max(1, desiredCount - gTarget - vTarget);
+      const gPick = pickWithUnseenPriority(pool.filter((q) => q.skill === 'grammar'), gTarget);
+      const vPick = pickWithUnseenPriority(pool.filter((q) => q.skill === 'vocabulary'), vTarget);
+      const rPick = pickWithUnseenPriority(pool.filter((q) => q.skill === 'reading'), rTarget);
+      const combinedIds = new Set([...gPick, ...vPick, ...rPick].map((q) => q.id));
+      const fill = pickWithUnseenPriority(pool.filter((q) => !combinedIds.has(q.id)), desiredCount);
+      selectedQuestions = fisherYatesShuffle([...gPick, ...vPick, ...rPick, ...fill]).slice(0, Math.min(desiredCount, pool.length));
+    } else {
+      selectedQuestions = pickWithUnseenPriority(pool, desiredCount);
+    }
+
+    if (selectedMode !== 'mistakes' && selectedMode !== 'daily') {
+      try {
+        for (const q of selectedQuestions) seenIds.add(q.id);
+        const pruned = Array.from(seenIds).slice(-Math.max(0, fullMcqPool.length - 10));
+        window.localStorage.setItem('engi_seen_practice_ids_v1', JSON.stringify(pruned));
+      } catch {
+        // ignore quota errors
+      }
+    }
+
+    setActiveQuestions(selectedQuestions);
     setAnswers({});
     setSubmitted(false);
     setExpandedExplainMap({});
@@ -195,7 +249,7 @@ export function PracticeArenaPage({
           questionId: q.id,
           skill: q.skill,
           topic: q.topic,
-          lessonId: q.lessonId,
+          lessonId: q.lessonId === 2 ? resolveLessonIdForTopic(q.topic, q.skill) : q.lessonId,
           questionText: q.prompt,
           studentAnswer: picked !== undefined ? q.options[picked] : 'Unanswered',
           correctAnswer: q.options[q.correctIndex],

@@ -13,7 +13,7 @@ export interface WritingPart1MessageSet {
 export const WRITING_PART1_SETS: WritingPart1MessageSet[] = [
   {
     id: 'wp1-set-1',
-    context: 'You have joined the ICAP Student Reading Circle. Answer five short messages from the club secretary (1–5 words each).',
+    context: 'You have joined the ICAP Student Reading Circle. Answer five short messages from the club secretary using individual words or ultra-short phrases (no extended sentences; Engi target: 1–5 words each).',
     messages: [
       { prompt: 'What is your favourite type of book?', acceptableExamples: ['Biographies', 'History books', 'Business non-fiction'], note: 'Direct noun or short phrase. No full sentence needed.' },
       { prompt: 'Where do you usually like to read?', acceptableExamples: ['At home', 'In the library', 'My bedroom'], note: 'Short place phrase communicates clearly.' },

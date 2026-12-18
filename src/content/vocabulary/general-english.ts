@@ -1625,7 +1625,7 @@ export const GENERAL_VOCABULARY: VocabularyEntry[] = buildCategoryEntries('gener
     pos: 'adverb',
     ipa: '/ɪnˈtaɪə.li/',
     def: 'Completely and totally without any exception.',
-    ex: 'This platform runs entirely offline without needing external AI servers.',
+    ex: 'The digital library runs smoothly on local devices without needing constant internet access.',
     syn: ['completely', 'wholly', 'totally'],
     ant: ['partially', 'partly'],
     col: ['entirely free', 'entirely agree'],

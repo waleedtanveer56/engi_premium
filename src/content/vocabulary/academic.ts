@@ -1937,6 +1937,7 @@ export const ACADEMIC_VOCABULARY: VocabularyEntry[] = buildCategoryEntries('acad
     fam: ['discipline (noun)'],
     lvl: 'advanced',
     tags: ['core-vocab', 'academic'],
+    urdu: 'مخصوص شعبے پر مبنی',
   },
   {
     word: 'interdisciplinary',

@@ -36,7 +36,7 @@ export const MODULE_1_AND_2_LESSONS: Lesson[] = [
           rows: [
             ['Core (Grammar & Vocab)', '25 min', '25 Grammar 3-option MCQs + 25 Vocabulary items (4 formats)', '~30 sec/item; never stall on one gap'],
             ['Reading', '35 min', 'Part 1 (5 gaps) · Part 2 (2×6 ordering) · Part 3 (4 opinions/7 Qs) · Part 4 (750w, 7/8 headings)', 'Save ~24 min for Parts 3 & 4'],
-            ['Writing', '50 min', 'Part 1 (5 replies) · Part 2 (20–30w) · Part 3 (3×30–40w) · Part 4 (40–50w + 120–150w emails)', 'Reserve ~30 min for Part 4 + proofread'],
+            ['Writing', '50 min', 'Part 1 (5 individual-word replies) · Part 2 (20–30w) · Part 3 (3×30–40w) · Part 4 (40–50w + 120–150w emails)', 'Reserve ~30 min for Part 4 + proofread'],
           ],
         },
         examTrap:
@@ -73,7 +73,7 @@ export const MODULE_1_AND_2_LESSONS: Lesson[] = [
         reason: 'Official British Council / ICAP syllabus guidance explicitly recommends spending no more than 3 minutes on Part 1.',
         wrongAnalysis: 'Spending 10–15 minutes steals critical planning and proofreading time from Part 4.',
         ruleTested: 'Official Writing time management',
-        recognitionTip: 'Keep Part 1 answers to 1–5 clear words each.',
+        recognitionTip: 'Official syllabus expects individual words with no extended sentences; as an Engi pacing tip, aim for 1–5 clear words each.',
       },
       {
         id: 'l01-we3',
@@ -99,7 +99,7 @@ export const MODULE_1_AND_2_LESSONS: Lesson[] = [
     ...buildLessonQuestionSets(1, 'foundation'),
     commonMistakes: [
       { incorrect: 'Treating Core as unimportant', correct: 'Target 80%+ Core accuracy', why: 'Core directly feeds the compensatory average route and builds grammar/vocab accuracy for Reading and Writing.', tip: 'Drill 10 Core MCQs daily.' },
-      { incorrect: 'Writing long sentences in Writing Part 1', correct: 'Give crisp 1–5 word replies', why: 'Part 1 tests quick word-level communication in ≤3 minutes.', tip: 'Answer immediately and click Next.' },
+      { incorrect: 'Writing long sentences in Writing Part 1', correct: 'Give individual words or crisp ultra-short replies (Engi tip: 1–5 words)', why: 'Official syllabus expects word-level communication without extended writing in ≤3 minutes.', tip: 'Answer immediately and click Next.' },
       { incorrect: 'Ignoring the 120–150 word formal email ceiling', correct: 'Stay squarely inside 120–150 words', why: 'Writing 220 words wastes time and introduces careless grammar slips.', tip: 'Watch the live word counter.' },
       { incorrect: 'Spending 20 minutes on Reading Parts 1–2', correct: 'Complete Parts 1–2 within 11 minutes', why: 'Part 3 and Part 4 demand deep reading of ~1,100 words combined.', tip: 'Practise under timed sprints.' },
       { incorrect: 'Confusing practice percentages with official CEFR certification', correct: 'Use Engi bands as readiness benchmarks', why: 'Only the official British Council test issues official Aptis scores and CEFR grades.', tip: 'Aim for Consistent / Practice Ready across all three mocks.' },
@@ -222,20 +222,21 @@ export const MODULE_1_AND_2_LESSONS: Lesson[] = [
       'Forming clean statements, negatives, and questions without word-order errors',
     ],
     beginnerIntro:
-      'Every strong essay, formal email, and grammar answer begins with one fundamental skill: knowing how an English sentence is assembled. Unlike Urdu—where the verb sits at the very end ("میں روزانہ کتاب پڑھتا ہوں")—English locks the Subject and Verb together right at the start ("I read a book every day"). When a sentence loses its subject, misses a linking verb ("be"), or mixes up an adjective with an adverb, examiners immediately cap the level at A2/B1. Master the blueprint below and every later grammar lesson becomes twice as easy.',
+      'Every strong essay, formal email, and grammar answer begins with one fundamental skill: knowing how an English sentence is assembled. Unlike Urdu—where the verb sits at the very end ("میں روزانہ کتاب پڑھتا ہوں")—English places the Subject and Verb together right near the start ("I read a book every day"). When a sentence loses its subject, omits a linking verb ("be"), turns into a comma-joined run-on, or confuses an adjective with an adverb, clarity suffers noticeably. Master the blueprint below—including Subject, Verb, Object/Complement, Adverbials, and avoiding fragments or run-ons—and every later grammar lesson becomes twice as easy.',
     urduIntroNote:
-      'اردو میں فعل (Verb) جملے کے آخر میں آتا ہے، لیکن انگریزی میں Subject کے فوراً بعد Verb اور پھر Object آتا ہے (SVO)۔ اس بنیادی ترتیب کو مضبوط کرنا صحیح انگریزی لکھنے کی پہلی سیڑھی ہے۔',
+      'اردو میں فعل (Verb) جملے کے آخر میں آتا ہے، لیکن انگریزی میں Subject کے فوراً بعد Verb اور پھر Object یا Complement آتا ہے (SVO)۔ اس بنیادی ترتیب کو مضبوط کرنا صحیح انگریزی لکھنے کی پہلی سیڑھی ہے۔',
     concepts: [
       {
-        heading: 'The Golden English Sentence Blueprint (SVOPT)',
+        heading: 'The Golden English Sentence Blueprint (SVOPT, Complements & Adverbials)',
         explanation:
-          'In standard statements, keep Subject + Verb + Object glued together. Never insert a time or place adverb between a verb and its direct object.',
-        formula: 'Subject + Verb + Object + Manner + Place + Time',
+          'In standard statements, keep Subject + Verb + Object glued together (never insert an adverbial between a verb and its direct object). After linking verbs (be, seem, become), use a Complement (noun or adjective) instead of an object. End with optional adverbials in Manner -> Place -> Time order.',
+        formula: 'Subject + Verb + Object / Complement + Adverbials (Manner + Place + Time)',
         examples: [
-          { sentence: 'Ali completed the mock exam calmly in the library yesterday.', note: 'Perfect SVOMPT order.', incorrect: 'Ali completed yesterday in the library the mock exam.' },
-          { sentence: 'She is very focused during lectures.', note: 'Linking verb "is" connects subject to adjective.', incorrect: 'She very focused during lectures.' },
+          { sentence: 'Ali completed the mock exam calmly in the library yesterday.', note: 'Clean SVO + Manner + Place + Time order.', incorrect: 'Ali completed yesterday in the library the mock exam.' },
+          { sentence: 'She became a trainee and remained very focused during lectures.', note: 'Linking verbs (became/remained) take noun or adjective complements.', incorrect: 'She very focused during lectures.' },
+          { sentence: 'The schedule changed, so we moved our session.', note: 'Fixes a run-on / comma splice using ", so" (or split into two sentences with a full stop).', incorrect: 'The schedule changed we moved our session.' },
         ],
-        examTrap: 'Never omit dummy "It" before adjectives: say "It is essential to check spelling", NEVER "Is essential to check spelling".',
+        examTrap: 'Never drop dummy "It" before adjectives ("It is essential to check spelling") and never leave a dependent clause ("Because I was tired.") standing alone as a fragment.',
       },
       {
         heading: 'Parts of Speech Quick Recognition Table',
@@ -293,7 +294,7 @@ export const MODULE_1_AND_2_LESSONS: Lesson[] = [
         reason: 'Once "Does" carries the third-person singular marker, the main verb returns to base form ("meet").',
         wrongAnalysis: '"Meets" double-marks the "-s"; "meeting" requires "is", not "does".',
         ruleTested: 'Auxiliary does + base verb',
-        recognitionTip: 'Do / Does / Did + BASE VERB always.',
+        recognitionTip: 'In standard questions and negatives, Do / Does / Did take the bare base verb.',
       },
     ],
     ...buildLessonQuestionSets(3, 'grammar'),
@@ -338,7 +339,7 @@ export const MODULE_1_AND_2_LESSONS: Lesson[] = [
       'Possessive vs. reflexive pronouns in formal emails',
     ],
     beginnerIntro:
-      'Articles (a, an, the) and uncountable nouns are the #1 source of avoidable slips for Pakistani learners because Urdu has no direct equivalent of "a/an/the". Writing "an advice", "informations", or "a university" incorrectly immediately signals B1-level control. The good news is that 90% of exam article and determiner questions follow just five crisp, repeatable rules.',
+      'Articles (a, an, the) and uncountable nouns are a major source of avoidable slips for learners whose first language lacks an exact "a/an/the" system. Writing "an advice", "informations", or "an university" immediately weakens grammatical precision. Fortunately, almost all exam article and determiner questions follow five clear, repeatable rules.',
     urduIntroNote:
       'اردو میں a، an اور the کا براہِ راست متبادل نہیں ہوتا، اسی لیے طلبہ سے یہاں سب سے زیادہ غلطیاں ہوتی ہیں۔ یاد رکھیں: advice، information اور equipment ہمیشہ Uncountable ہیں، ان کے ساتھ a/an یا -s کبھی نہیں لگتا۔',
     concepts: [
@@ -454,9 +455,9 @@ export const MODULE_1_AND_2_LESSONS: Lesson[] = [
       'Stative vs. dynamic verb exceptions ("tastes good" vs. "is tasting the soup")',
     ],
     beginnerIntro:
-      'Present tenses are the backbone of Writing Parts 2–4 and at least 4–6 Core Grammar questions in every test. The biggest trap is confusing Present Continuous ("I am working here") with Present Perfect ("I have worked here since 2023"). Remember one golden timeline rule: the moment you attach "since" or "for" to an ongoing state up to NOW, Present Continuous is forbidden—switch immediately to Present Perfect or Present Perfect Continuous.',
+      'Present tenses are the backbone of Writing Parts 2–4 and regularly appear in Core Grammar questions. The biggest trap is confusing Present Continuous ("I am working here") with Present Perfect ("I have worked here since 2023"). Remember this timeline principle: when you attach "since" or "for" to an action or state continuing up to NOW, Present Continuous is incorrect—switch to Present Perfect or Present Perfect Continuous.',
     urduIntroNote:
-      'سب سے عام غلطی یہ ہے کہ طلبہ "میں 2022 سے یہاں پڑھ رہا ہوں" کا ترجمہ "I am studying here since 2022" کر دیتے ہیں۔ انگریزی میں since/for کے ساتھ ہمیشہ Present Perfect یا Present Perfect Continuous آتا ہے: "I have been studying here since 2022"۔',
+      'سب سے عام غلطی یہ ہے کہ طلبہ "میں 2022 سے یہاں پڑھ رہا ہوں" کا ترجمہ "I am studying here since 2022" کر دیتے ہیں۔ انگریزی میں since/for کے ساتھ Present Perfect یا Present Perfect Continuous استعمال کریں: "I have been studying here since 2022"۔',
     concepts: [
       {
         heading: 'The Four Present Tenses Side by Side',
@@ -470,7 +471,7 @@ export const MODULE_1_AND_2_LESSONS: Lesson[] = [
             ['Present Perf. Cont.', 'have/has been + V-ing', 'Duration + visible present result', 'for two hours, since morning, all day'],
           ],
         },
-        examTrap: 'Stative verbs (know, understand, believe, seem, belong, prefer, owe) almost NEVER take "-ing". Say "I have known him for five years", NEVER "I have been knowing him".',
+        examTrap: 'Stative verbs (know, understand, believe, seem, belong, prefer, owe) resist "-ing" in general states. Write "I have known him for five years", not "I have been knowing him" (though dynamic senses like "tasting the soup" do take -ing).',
       },
     ],
     workedExamples: [
@@ -550,15 +551,15 @@ export const MODULE_1_AND_2_LESSONS: Lesson[] = [
       'Use Past Perfect ("had + V3") accurately to sequence earlier past events and "used to" for past habits',
     ],
     whatYouWillLearn: [
-      'Why "I have visited Lahore yesterday" is always wrong in English',
+      'Why finished past time markers ("yesterday", "last year") take Past Simple rather than Present Perfect',
       'How Reading Part 2 uses Past Perfect clues to establish chronological sentence order',
       'Mastering "used to + verb" vs. "be used to + noun/-ing"',
       'Avoiding double-past errors after "did / did not"',
     ],
     beginnerIntro:
-      'Whether you are answering a Part 3 social question about a memorable course or putting six story sentences in order in Reading Part 2, clean past-tense control makes your timeline effortless to follow. The core principle is simple: anchor your story in Past Simple, use Past Continuous for background scenes in progress, and step one level further back with Past Perfect ("had + V3") whenever you mention something that happened BEFORE the main past moment.',
+      'Whether you are answering a Part 3 social question about a memorable course or putting six story sentences in order in Reading Part 2, clean past-tense control makes your timeline effortless to follow. Anchor your narrative in Past Simple, use Past Continuous for background scenes in progress, and step one level further back with Past Perfect ("had + V3") whenever you mention something that happened BEFORE the main past moment.',
     urduIntroNote:
-      'ماضی کے جملوں میں دو چیزیں ہمیشہ یاد رکھیں: (1) اگر yesterday یا last year جیسا مکمل گزرا ہوا وقت آ جائے تو صرف Past Simple لگائیں، have/has نہیں؛ (2) did اور did not کے بعد ہمیشہ verb کی پہلی فارم آتی ہے۔',
+      'ماضی کے جملوں میں دو اہم اصول یاد رکھیں: (1) اگر yesterday یا last year جیسا مکمل گزرا ہوا وقت آ جائے تو Past Simple لگائیں، have/has نہیں؛ (2) did اور did not کے بعد verb کی بنیادی (base) فارم آتی ہے۔',
     concepts: [
       {
         heading: 'Sequencing the Past: Simple, Continuous, Perfect',
@@ -584,7 +585,7 @@ export const MODULE_1_AND_2_LESSONS: Lesson[] = [
         reason: '"Last Monday" is a specific finished time in the past -> Past Simple ("emailed").',
         wrongAnalysis: 'Present Perfect ("has emailed") cannot pair with finished past time words like "last Monday".',
         ruleTested: 'Past Simple vs. Present Perfect',
-        recognitionTip: 'Yesterday / ago / last week / in 2022 = ALWAYS Past Simple.',
+        recognitionTip: 'Finished past time markers (yesterday / ago / last week / in 2022) take Past Simple.',
       },
       {
         id: 'l06-we2',
@@ -676,7 +677,7 @@ export const MODULE_1_AND_2_LESSONS: Lesson[] = [
             ['Completed before a future deadline', 'will have + V3', 'By Friday, we will have finished Module 3.'],
           ],
         },
-        examTrap: 'NEVER put "will" right after when, before, after, until, as soon as, or unless. Write: "I will email you as soon as the result comes out."',
+        examTrap: 'In adverbial future time or condition clauses (after when, before, after, until, as soon as, unless), use Present Simple—not "will": "I will email you as soon as the result comes out." (Exception: "when" CAN take "will" inside direct questions or noun clauses such as "Do you know when he will arrive?")',
       },
     ],
     workedExamples: [
@@ -731,7 +732,7 @@ export const MODULE_1_AND_2_LESSONS: Lesson[] = [
     ],
     summaryPoints: [
       'Match will (instant/promise), going to (plan/evidence), Present Continuous (fixed diary), and Present Simple (timetables).',
-      'Never place "will" inside future time clauses (when, until, as soon as, before, after).',
+      'Do not place "will" inside adverbial future time clauses (when, until, as soon as, before, after) or "unless" clauses.',
       'Use "will have + V3" with "by + future deadline" for polished B2/C1 accuracy.',
     ],
     homework: {
@@ -771,7 +772,7 @@ export const MODULE_1_AND_2_LESSONS: Lesson[] = [
         explanation: 'Cross out everything inside prepositional phrases ("of...", "in...", "along with...") mentally to spot the true subject.',
         rules: [
           'Head noun before "of": "The quality of the answers IS impressive" (Subject = quality, singular).',
-          'Indefinite pronouns (everyone, somebody, nobody, each, every) are ALWAYS singular: "Each of the trainees submits a draft."',
+          'Indefinite pronouns ending in -one/-body/-thing (everyone, somebody, nobody, anything) and "each" take singular verbs: "Each of the trainees submits a draft." (Note: "every" precedes a singular noun like "every trainee", not "of"; and quantifiers like "all / some / none of" follow the noun after "of".)',
           'Parenthetical add-ons (along with, as well as, together with) do NOT make a singular subject plural.',
           'Neither... nor / Either... or: verb agrees with the CLOSER subject ("Neither the manager nor the trainees WERE informed").',
           '"A number of" (= several) -> PLURAL verb. "The number of" (= one count) -> SINGULAR verb.',
@@ -902,12 +903,12 @@ export const MODULE_1_AND_2_LESSONS: Lesson[] = [
           rows: [
             ['Zero', 'Present Simple', 'Present Simple', 'Always true / rule'],
             ['First', 'Present Simple', 'will / can / may + V1', 'Real likely future'],
-            ['Second', 'Past Simple (were)', 'would / could + V1', 'Unreal present / polite suggestion'],
+            ['Second', 'Past Simple (were / informal was)', 'would / could + V1', 'Unreal present / polite suggestion'],
             ['Third', 'Past Perfect (had + V3)', 'would have + V3', 'Unreal past regret/result'],
             ['Mixed', 'Past Perfect (had + V3)', 'would + V1 (now)', 'Past action -> present result'],
           ],
         },
-        examTrap: 'Never put "will" or "would" inside the "if" clause of standard conditionals ("If I would have time" is WRONG; write "If I had time").',
+        examTrap: 'Do not put "will" or "would" inside standard conditional if-clauses ("If I had time", not "If I would have time"; note: "If you would like..." is an idiomatic polite request, not a conditional tense rule).',
       },
     ],
     workedExamples: [
@@ -1009,7 +1010,7 @@ export const MODULE_1_AND_2_LESSONS: Lesson[] = [
             ['Purpose', 'so that + S + modal', 'in order to + V1 / for + -ing', '—'],
           ],
         },
-        examTrap: 'Never write "Despite of" or "Although... but...". Pick ONE contrast word per sentence!',
+        examTrap: 'Never write "Despite of" or "Although... but...". Pick ONE contrast word per sentence! Note also that words like "before", "after", "since", and "until" can function as prepositions (+ noun) OR conjunctions (+ Subject + Verb), whereas "despite", "because of", and "due to" only take nouns/-ing.',
       },
       {
         heading: 'High-Frequency Dependent Prepositions',
@@ -1222,15 +1223,15 @@ export const MODULE_1_AND_2_LESSONS: Lesson[] = [
             ['Prepositions + -ing: look forward to, insist on, used to', 'Adjective + to: glad to, eager to, ready to', 'try doing (experiment) vs. try to do (attempt effort)'],
           ],
         },
-        examTrap: 'Always write "I look forward to hearing from you" (NEVER "to hear")—here "to" is a preposition!',
+        examTrap: 'Use a gerund (or noun) after the preposition "to" in "I look forward to hearing from you" (NOT "to hear").',
       },
       {
         heading: 'Passive Voice, Relative Clauses & Reported Speech',
         explanation: 'Keep these three exam-critical rules ready:',
         rules: [
           'Passive = be (in required tense) + Past Participle (V3): "The results are verified", "The class was moved", "Certificates will be issued".',
-          'Non-defining relative clauses (between commas) use "which" or "who"—NEVER "that". Use "whose" for possession ("the student whose essay won").',
-          'Reported Speech after past verbs ("said/told/asked") backshifts tense (is -> was, has -> had, will -> would) and turns yes/no questions into "if/whether + Subject + Verb".',
+          'Non-defining relative clauses (between commas) do NOT take "that": use "which" (things), "who/whom" (people), "whose" (possession), or "where" (location adverbials).',
+          'Reported Speech after past verbs ("said/told/asked") normally backshifts tense (is -> was, has -> had, will -> would) and turns yes/no questions into "if/whether + Subject + Verb".',
         ],
       },
     ],
@@ -1251,9 +1252,9 @@ export const MODULE_1_AND_2_LESSONS: Lesson[] = [
         options: ['that', 'which', 'where'],
         correctIndex: 1,
         reason: 'Notice the commas (non-defining extra information) and missing subject before "holds" -> "which".',
-        wrongAnalysis: '"That" is forbidden after a comma; "where" cannot serve as the subject of "holds".',
+        wrongAnalysis: '"That" is forbidden after a comma; "where" is a place adverbial and cannot serve as the subject of "holds".',
         ruleTested: 'Non-defining relative clause',
-        recognitionTip: 'Comma before blank for a thing -> ALWAYS "which", never "that".',
+        recognitionTip: 'Comma before blank for a thing serving as subject/object -> use "which", never "that" (use "where" only for adverbial place meaning).',
       },
       {
         id: 'l12-we3',

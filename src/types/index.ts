@@ -521,6 +521,8 @@ export interface WritingDraftRecord {
   title: string;
   context?: string;
   studentText: string;
+  part1Texts?: [string, string, string, string, string];
+  part3Texts?: [string, string, string];
   informalText?: string;
   formalText?: string;
   wordCount: number;

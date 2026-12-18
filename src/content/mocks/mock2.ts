@@ -235,7 +235,7 @@ export const MOCK_2: MockExamDefinition = {
     changeNotice:
       'IMPORTANT CLUB UPDATE: Due to rising utility costs, the committee has decided to double the annual membership fee starting next month and close the quiet Sunday study room permanently so the hall can be rented for private events.',
     part1: {
-      instructions: 'Reply to five short welcome messages from another club member (1–5 words each). Target time: ≤3 minutes.',
+      instructions: 'Reply to five short welcome messages from another club member using individual words/ultra-short phrases with no extended sentence writing (Engi pacing tip: 1–5 words each, ≤3 minutes).',
       messages: [
         'Which neighbourhood do you live in?',
         'What type of books do you enjoy borrowing most?',

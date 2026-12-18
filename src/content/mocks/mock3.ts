@@ -235,7 +235,7 @@ export const MOCK_3: MockExamDefinition = {
     changeNotice:
       'NETWORK ANNOUNCEMENT: To manage venue demand at our upcoming Annual Innovation Summit, the organisers have cancelled the open peer-mentoring roundtables and replaced them with a mandatory paid VIP networking dinner costing triple the original summit ticket.',
     part1: {
-      instructions: 'Answer five quick onboarding messages from a fellow YPIN member (1–5 words each). Target time: ≤3 minutes.',
+      instructions: 'Answer five quick onboarding messages from a fellow YPIN member using individual words/ultra-short phrases with no extended sentence writing (Engi pacing tip: 1–5 words each, ≤3 minutes).',
       messages: [
         'What is your current field of study or work?',
         'Which city chapter would you like to join?',

@@ -1,4 +1,7 @@
 import type { MCQQuestion } from '../../types';
+import { LESSON_01_SUPPLEMENTS, LESSON_GRAMMAR_SUPPLEMENTS, LESSON_VOCAB_SUPPLEMENTS } from './lessonGrammarVocabSupplements';
+import { LESSON_READING_SUPPLEMENTS } from './lessonReadingSupplements';
+import { LESSON_WRITING_READINESS_SUPPLEMENTS } from './lessonWritingReadinessSupplements';
 
 // Comprehensive Core Grammar & Vocabulary Question Bank (240+ unique verified items)
 // Strictly 3-option MCQs matching official ICAP ECS / Aptis Core format
@@ -109,7 +112,7 @@ export const CORE_GRAMMAR_BANK: MCQQuestion[] = [
     ],
     correctIndex: 1,
     hint: 'Official guidance advises spending no more than 3 minutes on Part 1.',
-    explanation: 'Writing Part 1 assesses pure communicative clarity with short word/phrase answers (1–5 words). Spending over 3 minutes wastes valuable Part 4 time.',
+    explanation: 'Official syllabus specifies individual words with no extended sentence writing, assessed purely on task fulfilment and communicative clarity (Engi tip: 1–5 words each in <=3 minutes).',
     ruleTested: 'Writing Part 1 rubric',
   },
   {
@@ -1246,8 +1249,8 @@ export const CORE_GRAMMAR_BANK: MCQQuestion[] = [
     prompt: 'We will not start the group discussion before everyone ___ the passage.',
     options: ['will read', 'has read', 'had read'],
     correctIndex: 1,
-    hint: 'Present Simple or Present Perfect can emphasize completion in a future time clause.',
-    explanation: 'Use Present Perfect ("has read") after "before/when/after" to emphasize that the first future action is fully finished before the second begins.',
+    hint: 'Present Simple or Present Perfect can emphasise completion in a future time clause.',
+    explanation: 'Use Present Perfect ("has read") after "before/when/after" to emphasise that the first future action is fully finished before the second begins.',
     ruleTested: 'Present Perfect in future time clause',
   },
   {
@@ -2226,6 +2229,7 @@ export const CORE_GRAMMAR_BANK: MCQQuestion[] = [
     explanation: 'Use "where" (= in which) when the relative clause already has a full subject and passive verb with no stray preposition.',
     ruleTested: 'Relative adverb: where',
   },
+  ...LESSON_GRAMMAR_SUPPLEMENTS,
 ];
 
 export const CORE_VOCABULARY_BANK: MCQQuestion[] = [
@@ -3106,6 +3110,7 @@ export const CORE_VOCABULARY_BANK: MCQQuestion[] = [
     explanation: '"Fluency" is the noun form derived from adjective "fluent".',
     ruleTested: 'Word family: fluent -> fluency',
   },
+  ...LESSON_VOCAB_SUPPLEMENTS,
 ];
 
 // Diagnostic 20-question balanced placement pool (Lesson 02)
@@ -3586,7 +3591,7 @@ export const STRATEGY_AND_SKILLS_MCQ_BANK: MCQQuestion[] = [
       'No thank you',
     ],
     correctIndex: 0,
-    explanation: 'Part 1 asks for word-level replies (1–5 words) within 3 minutes total. Writing long essays wastes precious Part 4 time.',
+    explanation: 'Official syllabus expects individual words with no extended sentence writing; Engi recommends 1–5 words each within 3 minutes total so you save precious Part 4 time.',
     ruleTested: 'Writing Part 1 conciseness',
   },
   {
@@ -3770,6 +3775,9 @@ export const STRATEGY_AND_SKILLS_MCQ_BANK: MCQQuestion[] = [
     explanation: 'Targeted proofreading catches small grammar, punctuation, register, and word-limit slips that separate B1 from solid B2/C1 performance.',
     ruleTested: 'High-impact final proofreading checklist',
   },
+  ...LESSON_01_SUPPLEMENTS,
+  ...LESSON_READING_SUPPLEMENTS,
+  ...LESSON_WRITING_READINESS_SUPPLEMENTS,
 ];
 
 export const ALL_MCQ_BANK: MCQQuestion[] = [

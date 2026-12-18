@@ -492,9 +492,18 @@ export function DashboardPage({
 
           {diagnosticReport && (
             <div className="bg-[#111214] border border-[#303034] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-              <div>
+              <div className="space-y-1">
                 <p className="text-[#E8D19A] font-semibold">Diagnostic Baseline Recorded</p>
-                <p className="text-[#A7A29A] mt-0.5">{diagnosticReport.summary}</p>
+                <p className="text-[#A7A29A]">{diagnosticReport.summary}</p>
+                {diagnosticReport.recommendedLessons.length > 0 && (
+                  <p className="text-[11px] text-[#A7A29A]">
+                    Priority lessons:{' '}
+                    {diagnosticReport.recommendedLessons
+                      .slice(0, 4)
+                      .map((id) => `L${String(id).padStart(2, '0')}`)
+                      .join(', ')}
+                  </p>
+                )}
               </div>
               <button
                 type="button"

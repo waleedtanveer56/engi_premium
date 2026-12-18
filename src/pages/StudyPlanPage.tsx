@@ -208,19 +208,19 @@ export function StudyPlanPage({
               Grammar:{' '}
               {plannerReport.skillSnapshot.grammarAccuracy !== null
                 ? `${plannerReport.skillSnapshot.grammarAccuracy}%`
-                : 'No data'}
+                : 'Not yet assessed'}
             </span>
             <span className="px-2.5 py-1 rounded-lg bg-[#111214] border border-[#303034] text-[#F2EBDD] tabular-nums">
               Vocab:{' '}
               {plannerReport.skillSnapshot.vocabAccuracy !== null
                 ? `${plannerReport.skillSnapshot.vocabAccuracy}%`
-                : 'No data'}
+                : 'Not yet assessed'}
             </span>
             <span className="px-2.5 py-1 rounded-lg bg-[#111214] border border-[#303034] text-[#F2EBDD] tabular-nums">
               Reading:{' '}
               {plannerReport.skillSnapshot.readingAccuracy !== null
                 ? `${plannerReport.skillSnapshot.readingAccuracy}%`
-                : 'No data'}
+                : 'Not yet assessed'}
             </span>
             <span className="px-2.5 py-1 rounded-lg bg-[#111214] border border-[#303034] text-[#D69B44] tabular-nums">
               Open Errors: {plannerReport.skillSnapshot.unresolvedErrors}

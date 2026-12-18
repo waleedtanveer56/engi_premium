@@ -56,6 +56,8 @@ export function WritingWorkshopPage({ initialTab = 'studio' }: Props) {
   // Draft editor state
   const [activeDraftId, setActiveDraftId] = useState<number | undefined>(undefined);
   const [studentText, setStudentText] = useState('');
+  const [part1Texts, setPart1Texts] = useState<[string, string, string, string, string]>(['', '', '', '', '']);
+  const [part3Texts, setPart3Texts] = useState<[string, string, string]>(['', '', '']);
   const [informalText, setInformalText] = useState('');
   const [formalText, setFormalText] = useState('');
   const [checklist, setChecklist] = useState<Record<string, boolean>>({});
@@ -96,16 +98,18 @@ export function WritingWorkshopPage({ initialTab = 'studio' }: Props) {
         part: 1 as const,
         title: `Part 1 Set — ${set.context.slice(0, 48)}...`,
         context: set.context,
-        instruction: 'Write 1–5 words for each of the 5 prompts (one line per answer).',
+        instruction:
+          'Official ICAP ECS rule: individual words / ultra-short phrases, no extended sentences. Engi pacing tip: 1–5 words per message.',
         subQuestions: set.messages.map((m) => m.prompt),
-        minWords: 5,
-        maxWords: 30,
+        part1Messages: set.messages,
+        minWords: 1,
+        maxWords: 5,
         modelWeak: undefined,
         modelAcceptable: undefined,
         modelStrong: set.messages
           .map((m, i) => `${i + 1}) ${m.acceptableExamples[0]} (${m.note})`)
           .join('\n'),
-        modelNotes: 'Each Part 1 reply only needs 1–5 clear words answering the specific question.',
+        modelNotes: 'Each Part 1 reply should answer directly using individual words or a brief phrase.',
       };
     }
 
@@ -137,8 +141,8 @@ export function WritingWorkshopPage({ initialTab = 'studio' }: Props) {
         context: p.context,
         instruction: p.instruction,
         subQuestions: p.subQuestions,
-        minWords: 90,
-        maxWords: 120,
+        minWords: 30,
+        maxWords: 40,
         modelWeak: undefined,
         modelAcceptable: undefined,
         modelStrong: p.modelStrong,
@@ -231,9 +235,29 @@ export function WritingWorkshopPage({ initialTab = 'studio' }: Props) {
   );
 
   const totalDraftWords =
-    partMode === 'part4-paired'
+    partMode === 'part1'
+      ? part1Texts.reduce((sum, t) => sum + countWords(t), 0)
+      : partMode === 'part3'
+      ? part3Texts.reduce((sum, t) => sum + countWords(t), 0)
+      : partMode === 'part4-paired'
       ? countWords(informalText) + countWords(formalText)
       : countWords(studentText);
+
+  const parseLegacyPart1 = (raw: string): [string, string, string, string, string] => {
+    const lines = raw
+      .split(/\r?\n/)
+      .map((l) => l.replace(/^\s*(?:\d+[.)]\s*|Answer:\s*)/i, '').trim())
+      .filter(Boolean);
+    return [lines[0] || '', lines[1] || '', lines[2] || '', lines[3] || '', lines[4] || ''];
+  };
+
+  const parseLegacyPart3 = (raw: string): [string, string, string] => {
+    const blocks = raw
+      .split(/\n{2,}|(?=^\s*\d+[.)]\s*)/m)
+      .map((b) => b.replace(/^\s*\d+[.)]\s*/, '').trim())
+      .filter(Boolean);
+    return [blocks[0] || '', blocks[1] || '', blocks[2] || ''];
+  };
 
   const handleSaveDraft = async () => {
     if (totalDraftWords === 0) {
@@ -242,13 +266,24 @@ export function WritingWorkshopPage({ initialTab = 'studio' }: Props) {
       return;
     }
 
+    const serializedStudentText =
+      partMode === 'part1'
+        ? part1Texts.map((t, i) => `${i + 1}) ${t.trim()}`).join('\n')
+        : partMode === 'part3'
+        ? part3Texts.map((t, i) => `${i + 1}) ${t.trim()}`).join('\n\n')
+        : partMode === 'part4-paired'
+        ? ''
+        : studentText;
+
     const saved = await saveWritingDraft({
       id: activeDraftId,
       promptId: currentMeta.promptId,
       part: currentMeta.part,
       title: currentMeta.title,
       context: currentMeta.context,
-      studentText: partMode === 'part4-paired' ? '' : studentText,
+      studentText: serializedStudentText,
+      part1Texts: partMode === 'part1' ? part1Texts : undefined,
+      part3Texts: partMode === 'part3' ? part3Texts : undefined,
       informalText: partMode === 'part4-paired' ? informalText : undefined,
       formalText: partMode === 'part4-paired' ? formalText : undefined,
       wordCount: totalDraftWords,
@@ -276,10 +311,17 @@ export function WritingWorkshopPage({ initialTab = 'studio' }: Props) {
       setCustomTitle(draft.title);
       setStudentText(draft.studentText);
     } else {
-      if (draft.part === 1) setPartMode('part1');
-      else if (draft.part === 2) setPartMode('part2');
-      else if (draft.part === 3) setPartMode('part3');
-      else setPartMode('part4-single');
+      if (draft.part === 1) {
+        setPartMode('part1');
+        setPart1Texts(draft.part1Texts ?? parseLegacyPart1(draft.studentText));
+      } else if (draft.part === 2) {
+        setPartMode('part2');
+      } else if (draft.part === 3) {
+        setPartMode('part3');
+        setPart3Texts(draft.part3Texts ?? parseLegacyPart3(draft.studentText));
+      } else {
+        setPartMode('part4-single');
+      }
       setSelectedPromptId(draft.promptId);
       setStudentText(draft.studentText);
       setInformalText(draft.informalText || '');
@@ -291,6 +333,8 @@ export function WritingWorkshopPage({ initialTab = 'studio' }: Props) {
   const handleNewBlankDraft = () => {
     setActiveDraftId(undefined);
     setStudentText('');
+    setPart1Texts(['', '', '', '', '']);
+    setPart3Texts(['', '', '']);
     setInformalText('');
     setFormalText('');
     setChecklist({});
@@ -349,6 +393,22 @@ export function WritingWorkshopPage({ initialTab = 'studio' }: Props) {
   const handleInsertIntoDraft = (phrase: string) => {
     if (partMode === 'part4-paired') {
       setFormalText((prev) => (prev.trim() ? `${prev.trim()}\n\n${phrase}` : phrase));
+    } else if (partMode === 'part3') {
+      setPart3Texts((prev) => {
+        const idx = prev.findIndex((t) => !t.trim());
+        const target = idx >= 0 ? idx : 0;
+        const next = [...prev] as [string, string, string];
+        next[target] = next[target].trim() ? `${next[target].trim()} ${phrase}` : phrase;
+        return next;
+      });
+    } else if (partMode === 'part1') {
+      setPart1Texts((prev) => {
+        const idx = prev.findIndex((t) => !t.trim());
+        const target = idx >= 0 ? idx : 0;
+        const next = [...prev] as [string, string, string, string, string];
+        next[target] = phrase;
+        return next;
+      });
     } else {
       setStudentText((prev) => (prev.trim() ? `${prev.trim()}\n\n${phrase}` : phrase));
     }
@@ -570,7 +630,91 @@ export function WritingWorkshopPage({ initialTab = 'studio' }: Props) {
 
             {/* Editor Panel */}
             <div className="bg-[#18191C] border border-[#303034] rounded-2xl p-5 space-y-4">
-              {partMode === 'part4-paired' ? (
+              {partMode === 'part1' ? (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#E8D19A]">
+                      Part 1 — 5 Separate Form Replies (Official: individual words · Engi tip: 1–5w each)
+                    </span>
+                    <span className="text-xs font-mono text-[#D6B15A] tabular-nums">
+                      {part1Texts.filter((t) => countWords(t) >= 1).length}/5 answered
+                    </span>
+                  </div>
+                  {(currentMeta.subQuestions || ['Message 1', 'Message 2', 'Message 3', 'Message 4', 'Message 5']).map(
+                    (promptText, idx) => {
+                      const val = part1Texts[idx] || '';
+                      const wc = countWords(val);
+                      const statusCls =
+                        wc >= 1 && wc <= 5
+                          ? 'bg-[#43A779]/15 border-[#43A779] text-[#43A779]'
+                          : wc > 5
+                          ? 'bg-[#D69B44]/15 border-[#D69B44] text-[#D69B44]'
+                          : 'bg-[#111214] border-[#303034] text-[#A7A29A]';
+                      return (
+                        <div key={idx} className="bg-[#111214] border border-[#303034] rounded-xl p-3.5 space-y-2">
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <label htmlFor={`p1-input-${idx}`} className="font-medium text-[#F2EBDD]">
+                              {idx + 1}. {promptText}
+                            </label>
+                            <span className={`font-mono text-[11px] px-2 py-0.5 rounded border tabular-nums shrink-0 ${statusCls}`}>
+                              {wc}w · 1–5w
+                            </span>
+                          </div>
+                          <input
+                            id={`p1-input-${idx}`}
+                            type="text"
+                            value={val}
+                            onChange={(e) => {
+                              const next = [...part1Texts] as [string, string, string, string, string];
+                              next[idx] = e.target.value;
+                              setPart1Texts(next);
+                            }}
+                            placeholder="Write individual words / ultra-short reply..."
+                            className="w-full bg-[#18191C] border border-[#303034] focus:border-[#D6B15A] rounded-lg px-3 py-2 text-sm text-[#F2EBDD] focus:outline-none"
+                          />
+                        </div>
+                      );
+                    }
+                  )}
+                </div>
+              ) : partMode === 'part3' ? (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#E8D19A]">
+                      Part 3 — Three Separate Forum Replies (30–40 words each)
+                    </span>
+                    <span className="text-xs font-mono text-[#D6B15A] tabular-nums">
+                      {part3Texts.filter((t) => checkWordLimit(t, 30, 40).status === 'within_limit').length}/3 within 30–40w
+                    </span>
+                  </div>
+                  {(currentMeta.subQuestions || ['Question 1', 'Question 2', 'Question 3']).map((sq, idx) => {
+                    const val = part3Texts[idx] || '';
+                    const qStatus = checkWordLimit(val, 30, 40);
+                    return (
+                      <div key={idx} className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label htmlFor={`p3-input-${idx}`} className="text-xs font-semibold text-[#E8D19A]">
+                            Reply {idx + 1}: {sq}
+                          </label>
+                          {renderWordBadge(qStatus.status, qStatus.count, 30, 40)}
+                        </div>
+                        <textarea
+                          id={`p3-input-${idx}`}
+                          rows={4}
+                          value={val}
+                          onChange={(e) => {
+                            const next = [...part3Texts] as [string, string, string];
+                            next[idx] = e.target.value;
+                            setPart3Texts(next);
+                          }}
+                          placeholder={`Write 30–40 words answering Reply ${idx + 1}...`}
+                          className="w-full bg-[#111214] border border-[#303034] focus:border-[#D6B15A] rounded-xl p-3.5 text-sm text-[#F2EBDD] placeholder-[#A7A29A] focus:outline-none leading-relaxed"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : partMode === 'part4-paired' ? (
                 <div className="space-y-4">
                   <div className="space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -618,7 +762,7 @@ export function WritingWorkshopPage({ initialTab = 'studio' }: Props) {
                     )}
                   </div>
                   <textarea
-                    rows={partMode === 'part1' ? 6 : partMode === 'part2' ? 5 : 9}
+                    rows={partMode === 'part2' ? 5 : 9}
                     value={studentText}
                     onChange={(e) => setStudentText(e.target.value)}
                     placeholder="Draft your response here. Watch the live word-limit badge above..."

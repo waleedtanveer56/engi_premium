@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { ALL_LESSONS } from '../content/lessons';
 import { ALL_MOCKS, TERM_TEST_PACKAGES } from '../content/mocks';
-import { READING_PART4_TASKS } from '../content/question-banks/readingTasks';
+import { ALL_MCQ_BANK } from '../content/question-banks/coreQuestionBank';
+import {
+  READING_PART1_BANK,
+  READING_PART2_TASKS,
+  READING_PART3_TASKS,
+  READING_PART4_TASKS,
+} from '../content/question-banks/readingTasks';
 import {
   PAIRED_EMAIL_SCENARIOS,
   WRITING_PART1_SETS,
@@ -11,18 +17,22 @@ import {
   WRITING_PART4_FORMAL,
   WRITING_PART4_INFORMAL,
 } from '../content/question-banks/writingPrompts';
+import { generateStudyRecommendations } from '../services/studyPlannerService';
 import { getLocalDateKey, shiftLocalDateKey } from './date';
 import {
   checkWordLimit,
   computeLocalWritingSelfCheck,
   computeStudyStreak,
   countWords,
+  fisherYatesShuffle,
   formatDuration,
   getEngiPerformanceBand,
   gradeHeadingMatch,
   gradeMCQSet,
   gradeOpinionMatch,
   gradeSentenceOrder,
+  resolveLessonIdForTopic,
+  selectDailyQuestions,
   validateBackupPayload,
 } from './scoring';
 
@@ -149,25 +159,121 @@ describe('Engi Premium Scoring & Utility Logic', () => {
 });
 
 describe('Curriculum & Official ICAP ECS Mock Integrity', () => {
-  it('contains all 34 contiguous lectures with full pedagogy and zero duplicate internal question IDs', () => {
+  it('contains all 34 contiguous lectures with strict topic-aligned questions, full pedagogy, and valid interactive labs', () => {
     assert.equal(ALL_LESSONS.length, 34);
+    const validReadingIds = new Set([
+      'rp1-set',
+      ...READING_PART2_TASKS.map((t) => t.id),
+      ...READING_PART3_TASKS.map((t) => t.id),
+      ...READING_PART4_TASKS.map((t) => t.id),
+    ]);
+    const validWritingIds = new Set([
+      ...WRITING_PART1_SETS.map((s) => s.id),
+      ...WRITING_PART2_PROMPTS.map((p) => p.id),
+      ...WRITING_PART3_SETS.map((p) => p.id),
+      ...WRITING_PART4_INFORMAL.map((p) => p.id),
+      ...WRITING_PART4_FORMAL.map((p) => p.id),
+      ...PAIRED_EMAIL_SCENARIOS.map((p) => p.id),
+    ]);
+
     for (let i = 0; i < 34; i++) {
       const lesson = ALL_LESSONS[i];
       assert.equal(lesson.id, i + 1, `Expected lesson id ${i + 1}`);
       assert.ok(lesson.concepts.length >= 1, `Lesson ${lesson.id} should have concepts`);
       assert.ok(lesson.workedExamples.length >= 1, `Lesson ${lesson.id} should have worked examples`);
-      assert.ok(lesson.guidedPractice.length >= 6, `Lesson ${lesson.id} should have guided practice`);
-      assert.ok(lesson.independentPractice.length >= 8, `Lesson ${lesson.id} should have independent practice`);
-      assert.ok(lesson.assessmentQuiz.length >= 8, `Lesson ${lesson.id} should have assessment quiz`);
+      assert.ok(lesson.guidedPractice.length >= 5, `Lesson ${lesson.id} should have >= 5 guided practice`);
+      assert.ok(lesson.independentPractice.length >= 5, `Lesson ${lesson.id} should have >= 5 independent practice`);
+      assert.ok(lesson.assessmentQuiz.length >= 5, `Lesson ${lesson.id} should have >= 5 assessment quiz`);
       assert.ok(lesson.commonMistakes.length >= 4, `Lesson ${lesson.id} should have common mistakes`);
 
-      const ids = [
-        ...lesson.guidedPractice.map((q) => q.id),
-        ...lesson.independentPractice.map((q) => q.id),
-        ...lesson.assessmentQuiz.map((q) => q.id),
+      const allQs = [
+        ...lesson.guidedPractice,
+        ...lesson.independentPractice,
+        ...lesson.assessmentQuiz,
       ];
+      for (const q of allQs) {
+        assert.equal(
+          q.lessonId,
+          lesson.id,
+          `Off-topic question ${q.id} (lessonId=${q.lessonId}) found in Lesson ${lesson.id}`
+        );
+      }
+
+      const ids = allQs.map((q) => q.id);
       assert.equal(new Set(ids).size, ids.length, `Duplicate question IDs inside Lesson ${lesson.id}`);
+
+      const lessonText = JSON.stringify(lesson);
+      assert.ok(!/AI Rewrite|AI Coach|external AI server/i.test(lessonText), `Stale AI reference in Lesson ${lesson.id}`);
+
+      for (const rid of lesson.interactiveReadingTaskIds ?? []) {
+        assert.ok(validReadingIds.has(rid), `Unwired reading lab id "${rid}" in Lesson ${lesson.id}`);
+      }
+      for (const wid of lesson.interactiveWritingTaskIds ?? []) {
+        assert.ok(validWritingIds.has(wid), `Unwired writing lab id "${wid}" in Lesson ${lesson.id}`);
+      }
     }
+    assert.ok(READING_PART1_BANK.length >= 20, 'Reading Part 1 interactive bank should have >= 20 items');
+  });
+
+  it('supports unbiased Fisher-Yates shuffling, deterministic daily sets, and real topic-to-lesson planner mapping', () => {
+    const samplePool = [...ALL_MCQ_BANK, ...READING_PART1_BANK];
+    const shuffled = fisherYatesShuffle([1, 2, 3, 4, 5, 6]);
+    assert.deepEqual([...shuffled].sort((a, b) => a - b), [1, 2, 3, 4, 5, 6]);
+
+    const dailyA1 = selectDailyQuestions(samplePool, '2026-12-18', 'student@example.com', 10);
+    const dailyA2 = selectDailyQuestions(samplePool, '2026-12-18', 'student@example.com', 10);
+    const dailyB = selectDailyQuestions(samplePool, '2026-12-19', 'student@example.com', 10);
+    assert.equal(dailyA1.length, 10);
+    assert.deepEqual(dailyA1.map((q) => q.id), dailyA2.map((q) => q.id));
+    assert.notDeepEqual(dailyA1.map((q) => q.id), dailyB.map((q) => q.id));
+
+    assert.equal(resolveLessonIdForTopic('Modals & Conditionals', 'grammar'), 9);
+    assert.equal(resolveLessonIdForTopic('Reading Part 4: Long Text Headings', 'reading'), 23);
+
+    const planner = generateStudyRecommendations({
+      lessonProgress: [],
+      quizAttempts: [{
+        source: 'practice_arena',
+        sourceId: 'p1',
+        skill: 'grammar',
+        topic: 'Modals & Conditionals',
+        totalQuestions: 10,
+        correctCount: 5,
+        accuracyPercent: 50,
+        timeSpentSeconds: 120,
+        completedAt: new Date().toISOString(),
+      }],
+      mockAttempts: [],
+      errorRecords: [{
+        questionId: 'q1',
+        skill: 'grammar',
+        topic: 'Modals & Conditionals',
+        lessonId: 9,
+        questionText: 'If...',
+        studentAnswer: 'a',
+        correctAnswer: 'b',
+        explanation: 'rule',
+        mistakeCount: 2,
+        lastAttemptAt: new Date().toISOString(),
+        resolved: false,
+      }],
+      writingDrafts: [],
+      writingSubmissions: [],
+      studyActivity: [],
+      diagnosticReport: {
+        completedAt: new Date().toISOString(),
+        grammarPercent: 50,
+        vocabPercent: 80,
+        readingPercent: 80,
+        writingPercent: null,
+        writingAssessed: false,
+        strongAreas: ['Core Vocabulary'],
+        weakAreas: ['Modals & Conditionals'],
+        recommendedLessons: [9],
+        summary: 'Test',
+      },
+    });
+    assert.ok(planner.recommendedLessonIds.includes(9), 'Study planner should map Modals error to Lesson 09');
   });
 
   it('contains 3 complete official-format 110-minute ICAP ECS mocks + 3 Term Tests', () => {

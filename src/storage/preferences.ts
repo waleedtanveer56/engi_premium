@@ -200,22 +200,39 @@ export function recordRecentKnowledgeBaseId(articleId: string): string[] {
   return next;
 }
 
+export interface DiagnosticRecommendedReason {
+  lessonId: number;
+  reason: string;
+}
+
 export interface DiagnosticReportData {
   completedAt: string;
   grammarPercent: number;
   vocabPercent: number;
   readingPercent: number;
-  writingPercent: number;
+  writingPercent: number | null;
+  writingAssessed?: boolean;
   strongAreas: string[];
   weakAreas: string[];
   recommendedLessons: number[];
+  recommendedReasons?: DiagnosticRecommendedReason[];
   summary: string;
 }
 
 export function getDiagnosticReport(): DiagnosticReportData | null {
   try {
     const raw = readScopedItem(LEGACY_KEYS.DIAGNOSTIC_REPORT);
-    return raw ? (JSON.parse(raw) as DiagnosticReportData) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as DiagnosticReportData;
+    const writingAssessed =
+      typeof parsed.writingAssessed === 'boolean'
+        ? parsed.writingAssessed
+        : parsed.writingPercent !== null && parsed.writingPercent > 0;
+    return {
+      ...parsed,
+      writingAssessed,
+      writingPercent: writingAssessed ? parsed.writingPercent : null,
+    };
   } catch {
     return null;
   }

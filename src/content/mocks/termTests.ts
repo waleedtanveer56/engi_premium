@@ -91,7 +91,7 @@ export const TERM_TEST_PACKAGES: Record<'term-core' | 'term-reading' | 'term-wri
       changeNotice:
         'SOCIETY NOTICE: Beginning next week, all mock interview clinics will shift from small four-person practice tables to a single 90-minute auditorium lecture with no individual written feedback.',
       part1: {
-        instructions: 'Answer five quick onboarding messages from a society volunteer (1–5 words each). Target time: ≤3 minutes.',
+        instructions: 'Answer five quick onboarding messages from a society volunteer using individual words/ultra-short phrases with no extended sentence writing (Engi pacing tip: 1–5 words each, ≤3 minutes).',
         messages: [
           'What CA stage are you currently preparing for?',
           'Which skill makes you most nervous in interviews?',

@@ -14,6 +14,7 @@ import type {
   WritingDraftRecord,
   WritingSubmissionRecord,
 } from '../types';
+import { resolveLessonIdForTopic } from '../utils/scoring';
 import { isWordDifficult, isWordDueForRevision } from './vocabularyService';
 
 export interface StudyPlannerInput {
@@ -131,11 +132,29 @@ export function generateStudyRecommendations(input: StudyPlannerInput): StudyPla
     });
   }
 
+  const findWeakLessonForSkill = (skillName: 'grammar' | 'vocabulary' | 'reading', fallbackId: number): number => {
+    const matchingErr = unresolvedErrors
+      .filter((e) => e.skill === skillName)
+      .sort((a, b) => b.mistakeCount - a.mistakeCount)[0];
+    if (matchingErr) {
+      return matchingErr.lessonId === 2
+        ? resolveLessonIdForTopic(matchingErr.topic, matchingErr.skill)
+        : matchingErr.lessonId;
+    }
+    const diagLesson = input.diagnosticReport?.recommendedLessons?.find((id) => {
+      if (skillName === 'grammar') return id >= 3 && id <= 12;
+      if (skillName === 'vocabulary') return id >= 13 && id <= 17;
+      return id >= 18 && id <= 24;
+    });
+    return diagLesson ?? fallbackId;
+  };
+
   // Rule 2: Weak skill thresholds (< 60% high priority, < 75% medium)
   if (grammarAccuracy !== null && grammarAccuracy < 75) {
     const priority = grammarAccuracy < 60 ? 'high' : 'medium';
-    pushLesson(5);
-    pushLesson(8);
+    const targetGrammarLesson = findWeakLessonForSkill('grammar', 5);
+    pushLesson(targetGrammarLesson);
+    const targetLessonMeta = ALL_LESSONS.find((l) => l.id === targetGrammarLesson);
     recommendations.push({
       id: 'rec-weak-grammar',
       priority,
@@ -144,11 +163,13 @@ export function generateStudyRecommendations(input: StudyPlannerInput): StudyPla
         grammarAccuracy < 60
           ? 'Urgent Grammar Foundations Review (< 60%)'
           : 'Strengthen Core Grammar Accuracy',
-      reason: `Your recorded Grammar average is ${grammarAccuracy}%. Revisit tense control and agreement rules, then complete a 10-question Grammar Drill.`,
+      reason: `Your recorded Grammar average is ${grammarAccuracy}%. Revisit ${
+        targetLessonMeta ? `${targetLessonMeta.numberLabel} (${targetLessonMeta.title})` : 'core grammar rules'
+      }, then complete a 10-question Grammar Drill.`,
       metricLabel: `Grammar avg: ${grammarAccuracy}%`,
-      actionLabel: 'Open Lesson 05',
+      actionLabel: `Open Lesson ${String(targetGrammarLesson).padStart(2, '0')}`,
       actionRoute: 'lesson',
-      lessonId: 5,
+      lessonId: targetGrammarLesson,
     });
     suggestedPracticeDrills.push({
       label: 'Grammar MCQ Drill',
@@ -191,7 +212,8 @@ export function generateStudyRecommendations(input: StudyPlannerInput): StudyPla
 
   if (vocabAccuracy !== null && vocabAccuracy < 75) {
     const priority = vocabAccuracy < 60 ? 'high' : 'medium';
-    pushLesson(16);
+    const targetVocabLesson = findWeakLessonForSkill('vocabulary', 16);
+    pushLesson(targetVocabLesson);
     recommendations.push({
       id: 'rec-weak-vocab',
       priority,
@@ -200,7 +222,10 @@ export function generateStudyRecommendations(input: StudyPlannerInput): StudyPla
         vocabAccuracy < 60
           ? 'Vocabulary & Collocations Boost Needed (< 60%)'
           : 'Sharpen Business Collocations & Register Pairs',
-      reason: `Your Vocabulary average sits at ${vocabAccuracy}%. Practise word pairs, collocations (Make/Do/Take), and contextual vocabulary clues.`,
+      reason: `Your Vocabulary average sits at ${vocabAccuracy}%. Revise Lesson ${String(targetVocabLesson).padStart(
+        2,
+        '0'
+      )} and practise word pairs, collocations, and contextual vocabulary clues.`,
       metricLabel: `Vocabulary avg: ${vocabAccuracy}%`,
       actionLabel: 'Practise Collocations',
       actionRoute: 'practice',
@@ -215,8 +240,8 @@ export function generateStudyRecommendations(input: StudyPlannerInput): StudyPla
 
   if (readingAccuracy !== null && readingAccuracy < 75) {
     const priority = readingAccuracy < 60 ? 'high' : 'medium';
-    pushLesson(19);
-    pushLesson(23);
+    const targetReadingLesson = findWeakLessonForSkill('reading', 19);
+    pushLesson(targetReadingLesson);
     recommendations.push({
       id: 'rec-weak-reading',
       priority,
@@ -224,8 +249,11 @@ export function generateStudyRecommendations(input: StudyPlannerInput): StudyPla
       title:
         readingAccuracy < 60
           ? 'Reading Comprehension Recovery (< 60%)'
-          : 'Build Speed Across Reading Parts 2–4',
-      reason: `Your Reading average is ${readingAccuracy}%. Focus on paraphrase clues, pronoun linking in Part 2, and heading matching in Part 4.`,
+          : 'Build Speed Across Reading Parts 1–4',
+      reason: `Your Reading average is ${readingAccuracy}%. Focus on Lesson ${String(targetReadingLesson).padStart(
+        2,
+        '0'
+      )} plus paraphrase clues, pronoun linking in Part 2, and heading matching in Part 4.`,
       metricLabel: `Reading avg: ${readingAccuracy}%`,
       actionLabel: 'Practise Reading',
       actionRoute: 'practice',

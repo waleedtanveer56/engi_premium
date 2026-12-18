@@ -33,7 +33,7 @@ export const MODULE_5_AND_6_LESSONS: Lesson[] = [
         comparisonTable: {
           headers: ['Part', 'Target Time', 'Word Limit', 'Primary Examiner Focus'],
           rows: [
-            ['Part 1 (5 messages)', '≤ 3 min', '1–5 words each', 'Pure communicative clarity (spelling/grammar not strictly penalised if intelligible)'],
+            ['Part 1 (5 messages)', '≤ 3 min', 'Individual words (Engi tip: 1–5w)', 'Task fulfilment & communication (spelling/capitalisation/grammar not penalised)'],
             ['Part 2 (Short text)', '≤ 7 min', '20–30 words', 'On-topic full sentences, accurate grammar, punctuation, spelling, basic cohesion'],
             ['Part 3 (3 social Qs)', '≤ 10 min', '30–40 words each', 'All 3 answered on topic, linear cohesive flow, B1/B2 grammar & vocabulary accuracy'],
             ['Part 4 (2 emails)', '~ 30 min', '40–50w (Inf) + 120–150w (Frm)', 'TWO CLEARLY DIFFERENT REGISTERS, complex grammar, rich cohesion, full task fulfilment'],
@@ -64,7 +64,7 @@ export const MODULE_5_AND_6_LESSONS: Lesson[] = [
       { incorrect: 'Joining two full sentences with only a comma', correct: 'Use a full stop (.), semicolon (;), or comma + and/but/so', why: 'Comma splices lower grammar and punctuation scores.', tip: 'Check every comma.' },
       { incorrect: 'Exceeding word limits by 50%+', correct: 'Stay cleanly inside 20–30w, 30–40w, 40–50w, and 120–150w', why: 'Official syllabus warns over-writing causes extra mistakes.', tip: 'Monitor the live word counter.' },
       { incorrect: 'Using SMS shorthand ("u", "pls", "bcz")', correct: 'Write full standard English words in Parts 2–4', why: 'Text-message slang hurts spelling and register.', tip: 'Even Informal Email 1 uses real contractions ("I’m"), never "u/pls".' },
-      { incorrect: 'Submitting without 3 minutes of proofreading', correct: 'Reserve the final 3–4 minutes to check verbs, articles, and spelling', why: 'Self-correcting 4–5 slips frequently moves a script from B1 to B2.', tip: 'Stop drafting at minute 46.' },
+      { incorrect: 'Submitting without 3 minutes of proofreading', correct: 'Reserve the final 3–4 minutes to check verbs, articles, and spelling', why: 'Self-correcting 4–5 slips strengthens accuracy and prevents avoidable mark losses.', tip: 'Stop drafting at minute 46.' },
     ],
     summaryPoints: [
       'Budget your 50 minutes strictly: ≤3m (Part 1), ≤7m (Part 2), ≤10m (Part 3), ~30m (Part 4 + proofread).',
@@ -88,18 +88,18 @@ export const MODULE_5_AND_6_LESSONS: Lesson[] = [
     estimatedMinutes: 25,
     interactiveWritingTaskIds: ['wp1-set-1', 'wp1-set-2'],
     objectives: [
-      'Complete all 5 Part 1 text-message prompts clearly in 1–5 words each within 2–3 minutes',
+      'Complete all 5 Part 1 text-message prompts using individual words or ultra-short phrases (no extended sentences; Engi target: 1–5 words each) within 2–3 minutes',
       'Focus purely on direct, intelligible answers without wasting time on full sentences',
     ],
     whatYouWillLearn: [
-      'Exact official Part 1 scoring scale (0 to 3: intelligibility and task fulfilment)',
+      'Exact official Part 1 marking scale (0 to 3: task fulfilment and communicative competence)',
       'Fast, unmistakable answers for common club questions (city, hobby, food, time, weather, transport)',
-      'Why brevity in Part 1 directly boosts your Part 4 score',
+      'Why brevity in Part 1 directly boosts your Part 4 time budget',
     ],
     beginnerIntro:
-      'Writing Part 1 simulates five quick text messages from members of a club or course you have just joined ("What is your favourite sport?", "Where do you usually study?", "What drink would you like?"). Official British Council marking guidance confirms that NO extended writing is needed—just 1 to 5 clear words per box, and minor spelling or capitalisation slips are not penalised provided your meaning is immediately intelligible. Answer clearly, stay under 3 minutes, and move straight to Part 2.',
+      'Writing Part 1 simulates five quick text messages from members of a club or course you have just joined ("What is your favourite sport?", "Where do you usually study?", "What drink would you like?"). Official British Council / ICAP syllabus guidance specifies NO extended sentence writing—just individual words (no grammar, spelling, or capitalisation penalty provided meaning is intelligible). As an Engi pacing strategy, keep replies concise (1 to 5 words per box), stay under 3 minutes, and move straight to Part 2.',
     urduIntroNote:
-      'Writing Part 1 میں 5 مختصر سوالوں کے صرف 1 سے 5 الفاظ میں واضح جوابات دینے ہوتے ہیں۔ پورے جملے لکھنے کی ضرورت نہیں—اسے 3 منٹ سے کم میں مکمل کریں تاکہ Part 4 کے لیے بھرپور وقت بچ سکے۔',
+      'Writing Part 1 میں 5 مختصر سوالوں کے صرف الفاظ یا نہایت مختصر جوابات دینے ہوتے ہیں، پورے جملے نہیں۔ وقت بچانے کے لیے 1 سے 5 الفاظ میں واضح جواب دیں اور 3 منٹ سے کم میں مکمل کریں تاکہ Part 4 کے لیے بھرپور وقت بچ سکے۔',
     concepts: [
       {
         heading: 'Part 1: Ideal Answers vs. Time-Wasting Answers',
@@ -136,7 +136,7 @@ export const MODULE_5_AND_6_LESSONS: Lesson[] = [
       { incorrect: 'Answering "Yes/No" to a "Which / What" question', correct: 'Give a concrete noun or phrase', why: '"Yes" does not answer "What snack do you want?".', tip: 'Supply the specific item.' },
     ],
     summaryPoints: [
-      'Give 5 direct, intelligible 1–5 word replies matching each question word.',
+      'Give 5 direct, intelligible individual-word or ultra-short replies (Engi pacing target: 1–5 words) matching each question word.',
       'Finish Part 1 in ≤3 minutes so Parts 2, 3, and 4 have full breathing room.',
     ],
     homework: {
@@ -361,7 +361,7 @@ export const MODULE_5_AND_6_LESSONS: Lesson[] = [
     homework: {
       title: 'Sentence Upgrade Exercise',
       instructions: [
-        'Use the AI Rewrite Assistant tab inside AI Coach to transform one of your older informal paragraphs into polished formal B2/C1 prose and study every change.',
+        'Open Reference Library -> Incorrect vs. Improved Models and Writing Workshop -> Part 4 Formal Email, rewrite one of your older informal paragraphs into polished formal B2/C1 prose, and audit every sentence against the 5-point proofreading checklist.',
       ],
       expectedMinutes: 15,
     },
@@ -491,7 +491,7 @@ export const MODULE_5_AND_6_LESSONS: Lesson[] = [
         reason: 'Balanced concession ("Although I understand..."), formal lexis ("considerable inconvenience", "unavoidable"), cohesive semicolon + "therefore,", and polite conditional request ("would appreciate it if...").',
         wrongAnalysis: 'Option A is rude and informal ("I’m", "mad", "fix it"); Option C is overly basic A2/B1 syntax.',
         ruleTested: 'Formal B2/C1 tone, register & complex syntax',
-        recognitionTip: 'Acknowledge the organiser’s constraints briefly ("While I appreciate...") before stating your concern—it instantly sounds executive.',
+        recognitionTip: 'Acknowledge the organiser’s constraints briefly ("While I appreciate...") before stating your concern—it immediately strengthens your formal tone.',
       },
     ],
     ...buildLessonQuestionSets(31, 'writing'),
@@ -500,7 +500,7 @@ export const MODULE_5_AND_6_LESSONS: Lesson[] = [
       { incorrect: 'Writing one unbroken 140-word block with no paragraphs', correct: 'Break into 3–4 crisp paragraphs with blank lines', why: 'Paragraphing improves visual organisation and cohesion.', tip: 'Opening -> Concern -> Proposal -> Closing.' },
       { incorrect: 'Using "Yours sincerely" with "Dear Sir or Madam"', correct: 'Dear Sir/Madam -> Yours faithfully; Dear Mr/Ms X -> Yours sincerely', why: 'Classic British/ICAP correspondence convention.', tip: 'No name -> Faithfully; Name -> Sincerely.' },
       { incorrect: 'Writing 190 words and running out of time to proofread', correct: 'Stop drafting around 135–145 words and proofread carefully', why: '140 spotless words outperform 195 error-filled words.', tip: 'Target 130–145 words.' },
-      { incorrect: 'Sounding angry or demanding instead of constructive', correct: 'Use indirect polite modals ("Could you kindly clarify...", "I would be grateful if...")', why: 'Professional tone is central to formal register appropriateness.', tip: 'Always propose a practical solution.' },
+      { incorrect: 'Sounding angry or demanding instead of constructive', correct: 'Use indirect polite modals ("Could you kindly clarify...", "I would be grateful if...")', why: 'Professional tone is central to formal register appropriateness.', tip: 'Where appropriate, propose a constructive solution.' },
     ],
     summaryPoints: [
       'Follow the 4-paragraph executive structure to hit 130–145 words cleanly.',
@@ -545,7 +545,7 @@ export const MODULE_5_AND_6_LESSONS: Lesson[] = [
           headers: ['Feature', 'Email 1 — Friend (40–50w)', 'Email 2 — Organisation (120–150w)'],
           rows: [
             ['Greeting', 'Hi Bilal, / Hey Sara,', 'Dear Sir or Madam, / Dear Coordinator,'],
-            ['Contractions', 'YES (I’m, didn’t, can’t, we’ll)', 'NEVER (I am, did not, cannot, we will)'],
+            ['Contractions', 'YES (I’m, didn’t, can’t, we’ll)', 'Avoid contractions (use full forms: I am, did not, cannot, we will)'],
             ['Vocabulary', 'Everyday + phrasal verbs (put off, drop out, let me know)', 'Formal single-word lexis (postpone, withdraw, kindly clarify)'],
             ['Sentence Tone', 'Direct, personal, warm questions ("Are you still going?")', 'Polite indirect modals ("I would be grateful if you could...")'],
             ['Organisation', 'One lively short paragraph', '3–4 clear structured paragraphs'],
@@ -572,7 +572,7 @@ export const MODULE_5_AND_6_LESSONS: Lesson[] = [
     ],
     ...buildLessonQuestionSets(32, 'writing'),
     commonMistakes: [
-      { incorrect: 'Copying the exact same sentences from Email 1 into Email 2', correct: 'Rephrase the same points in genuinely different vocabulary and grammar', why: 'Identical phrasing fails the dual-register requirement.', tip: 'Switch phrasal verbs -> formal verbs.' },
+      { incorrect: 'Copying the exact same sentences from Email 1 into Email 2', correct: 'Rephrase the same points in genuinely different vocabulary and grammar', why: 'Identical phrasing weakens the dual-register contrast.', tip: 'Switch phrasal verbs -> formal verbs.' },
       { incorrect: 'Spending 15 minutes on Email 1 and rushing Email 2 in 10 minutes', correct: 'Cap Email 1 at 7–8 minutes; invest 16 minutes in Email 2 + 4 min proofreading', why: 'Email 2 is three times longer and showcases your highest grammar/cohesion range.', tip: 'Watch the 30-minute split.' },
       { incorrect: 'Forgetting to address the prompt’s change in BOTH emails', correct: 'React clearly to the specific announcement in both Email 1 and Email 2', why: 'Both emails respond to the same change notice.', tip: 'Check all bullet points in the prompt.' },
       { incorrect: 'Leaving contractions inside Email 2 after writing Email 1', correct: 'Mentally switch off contractions the moment you type "Dear Sir or Madam,"', why: 'Carryover contractions are the most common paired-email slip.', tip: 'Audit every apostrophe in Email 2.' },

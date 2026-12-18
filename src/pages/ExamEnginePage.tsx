@@ -986,7 +986,7 @@ export function ExamEnginePage({
           {/* Part 1 */}
           <div className="bg-[#18191C] border border-[#303034] rounded-2xl p-5 space-y-4">
             <h2 className="font-display text-xl text-[#E8D19A]">
-              Writing Part 1 · Word-Level Replies (≤3 min, 1–5 words each)
+              Writing Part 1 · Word-Level Replies (≤3 min · Official: individual words; Engi tip: 1–5w)
             </h2>
             <p className="text-xs text-[#A7A29A]">{writingData.part1.instructions}</p>
             <div className="space-y-3">

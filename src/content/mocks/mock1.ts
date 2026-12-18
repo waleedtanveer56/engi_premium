@@ -235,7 +235,7 @@ export const MOCK_1: MockExamDefinition = {
     changeNotice:
       'IMPORTANT PROGRAMME NOTICE: Starting next month, all Saturday afternoon in-person workshops will move permanently to Tuesday evenings from 6:30 pm to 8:30 pm online, and recorded replays will only remain accessible for 48 hours.',
     part1: {
-      instructions: 'Answer five quick onboarding messages from a fellow programme member. Write short word-level replies (1–5 words each). Target time: ≤3 minutes.',
+      instructions: 'Answer five quick onboarding messages from a fellow programme member using individual words/ultra-short phrases with no extended sentence writing (Engi pacing tip: 1–5 words each, ≤3 minutes).',
       messages: [
         'Which city are you joining the programme from?',
         'What is your favourite part of studying business English?',

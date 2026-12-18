@@ -18,6 +18,7 @@ import type { VocabularyLaunchOptions } from '../App';
 import { InlineListenButton } from '../components/InlineListenButton';
 import { LongTextMatchWidget } from '../components/LongTextMatchWidget';
 import { OpinionMatchWidget } from '../components/OpinionMatchWidget';
+import { ReadingPart1Widget } from '../components/ReadingPart1Widget';
 import { SentenceOrderWidget } from '../components/SentenceOrderWidget';
 import { StaticExplanationCard } from '../components/StaticExplanationCard';
 import { TextToSpeechPlayer } from '../components/TextToSpeechPlayer';
@@ -26,6 +27,7 @@ import { ALL_LESSONS, getLessonById } from '../content/lessons';
 import { VOCABULARY_ENTRIES } from '../content/vocabulary';
 import { DIAGNOSTIC_QUESTIONS } from '../content/question-banks/coreQuestionBank';
 import {
+  READING_PART1_BANK,
   READING_PART2_TASKS,
   READING_PART3_TASKS,
   READING_PART4_TASKS,
@@ -41,13 +43,14 @@ import {
 import { useSpeechSynthesis } from '../hooks/useSpeechSynthesis';
 import { computeChecklistCompletion, getChecklistForPart } from '../services/referenceLibraryService';
 import { db, logMistakeToNotebook, recordStudyActivity, updateLessonProgress } from '../storage/db';
-import { getMasteryThreshold, saveDiagnosticReport } from '../storage/preferences';
+import { getDiagnosticReport, getMasteryThreshold, saveDiagnosticReport } from '../storage/preferences';
 import type { LessonProgressRecord, MCQQuestion } from '../types';
 import {
   checkWordLimit,
   countWords,
   getEngiPerformanceBand,
   gradeMCQSet,
+  resolveLessonIdForTopic,
 } from '../utils/scoring';
 
 interface Props {
@@ -90,12 +93,18 @@ export function LessonRoomPage({
 
   // Diagnostic state (Lesson 02)
   const [diagAnswers, setDiagAnswers] = useState<Record<string, number>>({});
+  const [diagWritingText, setDiagWritingText] = useState('');
+  const [diagWritingChecklist, setDiagWritingChecklist] = useState<Record<string, boolean>>({});
   const [diagReport, setDiagReport] = useState<{
     overallPercent: number;
     grammarPercent: number;
     vocabPercent: number;
     readingPercent: number;
+    writingPercent: number | null;
+    writingAssessed: boolean;
     weakTopics: string[];
+    recommendedLessons: number[];
+    recommendedReasons: Array<{ lessonId: number; reason: string }>;
   } | null>(null);
 
   // Notes & Static Mistake Breakdown
@@ -106,6 +115,7 @@ export function LessonRoomPage({
   // Interactive Writing Lab state (for Writing lessons & Paired Emails)
   const [labPart1Inputs, setLabPart1Inputs] = useState<Record<string, string[]>>({});
   const [labPromptDrafts, setLabPromptDrafts] = useState<Record<string, string>>({});
+  const [labPart3Inputs, setLabPart3Inputs] = useState<Record<string, [string, string, string]>>({});
   const [labPairedDrafts, setLabPairedDrafts] = useState<
     Record<string, { informal: string; formal: string }>
   >({});
@@ -129,10 +139,31 @@ export function LessonRoomPage({
     setQuizSubmitted(false);
     setQuizResult(null);
     setDiagAnswers({});
-    setDiagReport(null);
+    setDiagWritingText('');
+    setDiagWritingChecklist({});
+    const existingDiag = lesson.isDiagnostic ? getDiagnosticReport() : null;
+    if (existingDiag) {
+      const avg = Math.round(
+        (existingDiag.grammarPercent + existingDiag.vocabPercent + existingDiag.readingPercent) / 3
+      );
+      setDiagReport({
+        overallPercent: avg,
+        grammarPercent: existingDiag.grammarPercent,
+        vocabPercent: existingDiag.vocabPercent,
+        readingPercent: existingDiag.readingPercent,
+        writingPercent: existingDiag.writingPercent,
+        writingAssessed: Boolean(existingDiag.writingAssessed),
+        weakTopics: existingDiag.weakAreas,
+        recommendedLessons: existingDiag.recommendedLessons,
+        recommendedReasons: existingDiag.recommendedReasons || [],
+      });
+    } else {
+      setDiagReport(null);
+    }
     setOpenExplainIds({});
     setLabPart1Inputs({});
     setLabPromptDrafts({});
+    setLabPart3Inputs({});
     setLabPairedDrafts({});
     setLabSavedMsgMap({});
     setLabChecklistMap({});
@@ -295,14 +326,20 @@ export function LessonRoomPage({
     const rScore = gradeMCQSet(readingQs, diagAnswers).accuracyPercent;
 
     const weakTopicSet = new Set<string>();
+    const reasonByLesson = new Map<number, string>();
+
     for (const q of DIAGNOSTIC_QUESTIONS) {
       if (diagAnswers[q.id] !== q.correctIndex) {
         weakTopicSet.add(q.topic);
+        const targetLessonId = resolveLessonIdForTopic(q.topic, q.skill);
+        if (!reasonByLesson.has(targetLessonId)) {
+          reasonByLesson.set(targetLessonId, `Diagnostic miss in "${q.topic}" (${q.ruleTested})`);
+        }
         await logMistakeToNotebook({
           questionId: q.id,
           skill: q.skill,
           topic: q.topic,
-          lessonId: 2,
+          lessonId: targetLessonId,
           questionText: q.prompt,
           studentAnswer: diagAnswers[q.id] !== undefined ? q.options[diagAnswers[q.id]] : 'Unanswered',
           correctAnswer: q.options[q.correctIndex],
@@ -311,23 +348,69 @@ export function LessonRoomPage({
       }
     }
 
-    const weakTopics = Array.from(weakTopicSet).slice(0, 5);
+    const diagWords = countWords(diagWritingText);
+    const writingChecklistSummary = computeChecklistCompletion(diagWritingChecklist, 2);
+    const writingAssessed = diagWords >= 10;
+    let writingPercent: number | null = null;
+    if (writingAssessed) {
+      const limitCheck = checkWordLimit(diagWritingText, 20, 30);
+      const wordFitBonus = limitCheck.status === 'within_limit' ? 20 : 0;
+      writingPercent = Math.min(100, Math.round(writingChecklistSummary.percent * 0.8 + wordFitBonus));
+      await db.writingSubmissions.add({
+        taskType: 'diagnostic_writing_baseline',
+        promptTitle: 'Lesson 02 Diagnostic Short Text Baseline (20–30w)',
+        lessonId: 2,
+        studentText: diagWritingText.trim(),
+        wordCount: diagWords,
+        createdAt: new Date().toISOString(),
+      });
+      if (limitCheck.status !== 'within_limit') {
+        weakTopicSet.add('Writing Part 2: Word Limits (20–30w)');
+        if (!reasonByLesson.has(27)) {
+          reasonByLesson.set(27, `Diagnostic short sample had ${diagWords} words (target 20–30w)`);
+        }
+      }
+    }
+
+    const recommendedReasons = Array.from(reasonByLesson.entries())
+      .slice(0, 6)
+      .map(([lessonId, reason]) => ({ lessonId, reason }));
+
+    if (recommendedReasons.length === 0) {
+      recommendedReasons.push(
+        { lessonId: 3, reason: 'All diagnostic MCQs answered accurately — consolidate core structures from Lesson 03' },
+        { lessonId: 25, reason: 'Continue into official writing strategy and register checks' }
+      );
+    }
+
+    const recommendedLessons = recommendedReasons.map((r) => r.lessonId);
+    const weakTopics = Array.from(weakTopicSet).slice(0, 6);
     const strongAreas: string[] = [];
     if (gScore >= 75) strongAreas.push('Core Grammar');
     if (vScore >= 75) strongAreas.push('Core Vocabulary');
     if (rScore >= 75) strongAreas.push('Reading Comprehension');
+    if (writingAssessed && writingPercent !== null && writingPercent >= 75) {
+      strongAreas.push('Writing Self-Check Baseline');
+    }
 
-    const startLesson = overall.accuracyPercent < 65 ? 3 : 5;
+    const firstTarget = recommendedLessons[0] || 3;
+    const writingNote =
+      writingAssessed && writingPercent !== null
+        ? `, Writing Self-Check ${writingPercent}%`
+        : ', Writing not yet self-checked';
+
     const savedReport = {
       completedAt: new Date().toISOString(),
       grammarPercent: gScore,
       vocabPercent: vScore,
       readingPercent: rScore,
-      writingPercent: 0,
+      writingPercent,
+      writingAssessed,
       strongAreas,
       weakAreas: weakTopics,
-      recommendedLessons: [startLesson, 13, 18, 25],
-      summary: `Baseline ${overall.accuracyPercent}% (Grammar ${gScore}%, Vocab ${vScore}%, Reading ${rScore}%). Start at Lesson ${String(startLesson).padStart(2, '0')}.`,
+      recommendedLessons,
+      recommendedReasons,
+      summary: `Baseline ${overall.accuracyPercent}% (Grammar ${gScore}%, Vocab ${vScore}%, Reading ${rScore}%${writingNote}). Priority start: Lesson ${String(firstTarget).padStart(2, '0')}.`,
     };
 
     saveDiagnosticReport(savedReport);
@@ -336,7 +419,11 @@ export function LessonRoomPage({
       grammarPercent: gScore,
       vocabPercent: vScore,
       readingPercent: rScore,
+      writingPercent,
+      writingAssessed,
       weakTopics,
+      recommendedLessons,
+      recommendedReasons,
     });
     await db.quizAttempts.add({
       source: 'diagnostic',
@@ -404,6 +491,9 @@ export function LessonRoomPage({
 
 
   // Interactive Lab resources for this lesson
+  const labHasReadingPart1 = Boolean(
+    lesson.interactiveReadingTaskIds?.some((id) => id === 'rp1-set' || id.startsWith('rp1-'))
+  );
   const labReadingPart2 = READING_PART2_TASKS.filter((t) =>
     lesson.interactiveReadingTaskIds?.includes(t.id)
   );
@@ -1066,20 +1156,29 @@ export function LessonRoomPage({
                 <div>
                   <p className="text-xs font-mono uppercase text-[#D6B15A]">Diagnostic Report Saved Locally</p>
                   <h3 className="font-display text-2xl text-[#F2EBDD] mt-1">
-                    Overall Baseline: {diagReport.overallPercent}% ({getEngiPerformanceBand(diagReport.overallPercent)})
+                    Objective Baseline: {diagReport.overallPercent}% ({getEngiPerformanceBand(diagReport.overallPercent)})
                   </h3>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigateLesson(3)}
-                  className="px-4 py-2.5 rounded-xl bg-[#D6B15A] text-[#090A0D] font-semibold text-sm hover:bg-[#E8D19A] cursor-pointer"
-                >
-                  Begin Lesson 03 →
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDiagReport(null)}
+                    className="px-4 py-2.5 rounded-xl bg-[#111214] border border-[#303034] hover:border-[#D6B15A] text-xs font-medium text-[#F2EBDD] cursor-pointer"
+                  >
+                    Retake Diagnostic
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateLesson(diagReport.recommendedLessons[0] || 3)}
+                    className="px-4 py-2.5 rounded-xl bg-[#D6B15A] text-[#090A0D] font-semibold text-sm hover:bg-[#E8D19A] cursor-pointer"
+                  >
+                    Start Priority Lesson {String(diagReport.recommendedLessons[0] || 3).padStart(2, '0')} →
+                  </button>
+                </div>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="bg-[#111214] border border-[#303034] rounded-xl p-4">
-                  <p className="text-xs text-[#A7A29A]">Grammar & Register</p>
+                  <p className="text-xs text-[#A7A29A]">Grammar &amp; Register</p>
                   <p className="font-display text-2xl text-[#E8D19A] tabular-nums">{diagReport.grammarPercent}%</p>
                 </div>
                 <div className="bg-[#111214] border border-[#303034] rounded-xl p-4">
@@ -1090,7 +1189,49 @@ export function LessonRoomPage({
                   <p className="text-xs text-[#A7A29A]">Reading Comprehension</p>
                   <p className="font-display text-2xl text-[#E8D19A] tabular-nums">{diagReport.readingPercent}%</p>
                 </div>
+                <div className="bg-[#111214] border border-[#303034] rounded-xl p-4">
+                  <p className="text-xs text-[#A7A29A]">Writing Baseline (Self-Check)</p>
+                  <p className="font-display text-2xl text-[#E8D19A] tabular-nums">
+                    {diagReport.writingAssessed && diagReport.writingPercent !== null
+                      ? `${diagReport.writingPercent}%`
+                      : 'Not checked'}
+                  </p>
+                  <p className="text-[11px] text-[#A7A29A] mt-0.5">
+                    {diagReport.writingAssessed
+                      ? 'Checklist + 20–30w fit (not AI graded)'
+                      : 'Optional sample skipped'}
+                  </p>
+                </div>
               </div>
+              {diagReport.recommendedReasons.length > 0 && (
+                <div className="space-y-2.5">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#D6B15A]">
+                    Mapped Revision Priorities Based on Your Answers
+                  </p>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {diagReport.recommendedReasons.map((rec) => (
+                      <div
+                        key={rec.lessonId}
+                        className="bg-[#111214] border border-[#303034] rounded-xl p-3.5 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-mono text-[#D6B15A]">
+                            Lesson {String(rec.lessonId).padStart(2, '0')}
+                          </p>
+                          <p className="text-xs text-[#F2EBDD] mt-0.5">{rec.reason}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onNavigateLesson(rec.lessonId)}
+                          className="px-3 py-1.5 rounded-lg bg-[#202124] border border-[#303034] hover:border-[#D6B15A] text-xs font-medium text-[#E8D19A] shrink-0 cursor-pointer"
+                        >
+                          Open →
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
               {diagReport.weakTopics.length > 0 && (
                 <div className="space-y-2">
                   <p className="text-xs font-semibold uppercase tracking-wider text-[#D69B44]">
@@ -1133,12 +1274,67 @@ export function LessonRoomPage({
                   </div>
                 </div>
               ))}
+
+              {/* Practical Diagnostic Writing Sample (Optional, Honest Self-Check) */}
+              <div className="bg-[#18191C] border border-[#303034] rounded-xl p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-mono text-[#D6B15A]">
+                      PRACTICAL WRITING BASELINE (OPTIONAL · PART 2 FORMAT)
+                    </p>
+                    <h3 className="text-sm font-semibold text-[#F2EBDD] mt-0.5">
+                      Write 20–30 words explaining why you are preparing for the ICAP ECS assessment and one skill you want to improve.
+                    </h3>
+                  </div>
+                  <span
+                    className={`text-xs font-mono tabular-nums ${
+                      checkWordLimit(diagWritingText, 20, 30).status === 'within_limit'
+                        ? 'text-[#43A779]'
+                        : 'text-[#A7A29A]'
+                    }`}
+                  >
+                    {countWords(diagWritingText)} / 20–30w
+                  </span>
+                </div>
+                <textarea
+                  rows={3}
+                  value={diagWritingText}
+                  onChange={(e) => setDiagWritingText(e.target.value)}
+                  placeholder="Optional: draft 20–30 words here if you want a starting writing record saved..."
+                  className="w-full bg-[#111214] border border-[#303034] rounded-xl p-3.5 text-sm text-[#F2EBDD] focus:outline-none focus:border-[#D6B15A]"
+                />
+                {countWords(diagWritingText) >= 10 && (
+                  <div className="bg-[#111214] border border-[#303034] rounded-xl p-3.5 space-y-2 text-xs">
+                    <p className="font-semibold text-[#E8D19A]">
+                      Quick Manual Self-Check (Word-limit + Proofreading Only — NOT AI Grading)
+                    </p>
+                    <div className="space-y-1.5">
+                      {getChecklistForPart(2).map((item) => (
+                        <label key={item.id} className="flex items-start gap-2 cursor-pointer text-[#F2EBDD]">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(diagWritingChecklist[item.id])}
+                            onChange={(e) =>
+                              setDiagWritingChecklist((prev) => ({ ...prev, [item.id]: e.target.checked }))
+                            }
+                            className="mt-0.5 accent-[#D6B15A]"
+                          />
+                          <span>
+                            <strong className="text-[#E8D19A]">{item.criterion}:</strong> {item.question}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <button
                 type="button"
                 onClick={handleDiagnosticSubmit}
                 className="w-full py-3.5 rounded-xl bg-[#D6B15A] text-[#090A0D] font-semibold text-sm hover:bg-[#E8D19A] cursor-pointer"
               >
-                Submit Diagnostic & Generate Baseline Report ({Object.keys(diagAnswers).length}/20 answered)
+                Submit Diagnostic &amp; Generate Baseline Report ({Object.keys(diagAnswers).length}/20 MCQs answered)
               </button>
             </div>
           )}
@@ -1516,6 +1712,9 @@ export function LessonRoomPage({
       {/* TAB 5: INTERACTIVE READING / WRITING LAB */}
       {tab === 'lab' && hasLab && (
         <div className="space-y-6">
+          {labHasReadingPart1 && (
+            <ReadingPart1Widget items={READING_PART1_BANK} lessonId={lesson.id} />
+          )}
           {labReadingPart2.map((task) => (
             <SentenceOrderWidget key={task.id} task={task} mode="practice" />
           ))}
@@ -1650,14 +1849,19 @@ export function LessonRoomPage({
           })}
 
           {labWritingPrompts.map((wp) => {
-            const draft = labPromptDrafts[wp.id] || '';
+            const isPart3Multi = wp.part === 3 && Boolean(wp.subQuestions && wp.subQuestions.length > 0);
+            const p3Answers = labPart3Inputs[wp.id] || ['', '', ''];
+            const draft = isPart3Multi
+              ? p3Answers.map((ans, idx) => `${idx + 1}) ${ans}`).join('\n\n')
+              : labPromptDrafts[wp.id] || '';
+            const hasContent = isPart3Multi ? p3Answers.some((v) => v.trim().length > 0) : Boolean(draft.trim());
             const limit = checkWordLimit(draft, wp.minWords, wp.maxWords);
             const taskKey = `wp-${wp.id}`;
             return (
               <div key={wp.id} className="bg-[#18191C] border border-[#303034] rounded-2xl p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-mono text-[#D6B15A]">
-                    Writing Part {wp.part} · {wp.minWords}–{wp.maxWords} words · {wp.register}
+                    Writing Part {wp.part} · {isPart3Multi ? '3 × 30–40 words each' : `${wp.minWords}–${wp.maxWords} words`} · {wp.register}
                   </span>
                   {onOpenWritingWorkshop && (
                     <button
@@ -1672,7 +1876,7 @@ export function LessonRoomPage({
                 <h4 className="font-display text-lg text-[#F2EBDD]">{wp.title}</h4>
                 <p className="text-xs text-[#A7A29A]">{wp.context}</p>
                 <p className="text-sm text-[#F2EBDD] leading-relaxed">{wp.instruction}</p>
-                {wp.subQuestions && (
+                {wp.subQuestions && !isPart3Multi && (
                   <ul className="space-y-1.5 text-xs text-[#E8D19A] bg-[#111214] border border-[#303034] rounded-xl p-4">
                     {wp.subQuestions.map((sq, si) => (
                       <li key={si}>{si + 1}. {sq}</li>
@@ -1680,51 +1884,111 @@ export function LessonRoomPage({
                   </ul>
                 )}
 
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium text-[#E8D19A]">Your Interactive Draft</span>
-                    <span
-                      className={`font-mono tabular-nums ${
-                        limit.status === 'within_limit'
-                          ? 'text-[#43A779]'
-                          : limit.status === 'empty'
-                          ? 'text-[#A7A29A]'
-                          : 'text-[#D69B44]'
-                      }`}
-                    >
-                      {limit.count} / {wp.minWords}–{wp.maxWords} words
-                    </span>
+                {isPart3Multi && wp.subQuestions ? (
+                  <div className="space-y-3">
+                    {wp.subQuestions.map((sq, si) => {
+                      const val = p3Answers[si] || '';
+                      const qLimit = checkWordLimit(val, 30, 40);
+                      return (
+                        <div key={si} className="bg-[#111214] border border-[#303034] rounded-xl p-4 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span className="font-medium text-[#E8D19A]">Question {si + 1} · {sq}</span>
+                            <span
+                              className={`font-mono tabular-nums shrink-0 ${
+                                qLimit.status === 'within_limit'
+                                  ? 'text-[#43A779]'
+                                  : qLimit.status === 'empty'
+                                  ? 'text-[#A7A29A]'
+                                  : 'text-[#D69B44]'
+                              }`}
+                            >
+                              {qLimit.count} / 30–40w
+                            </span>
+                          </div>
+                          <textarea
+                            rows={3}
+                            value={val}
+                            onChange={(e) => {
+                              const next = [...p3Answers] as [string, string, string];
+                              next[si] = e.target.value;
+                              setLabPart3Inputs((prev) => ({ ...prev, [wp.id]: next }));
+                            }}
+                            placeholder={`Write 30–40 words answering Question ${si + 1}...`}
+                            className="w-full bg-[#18191C] border border-[#303034] rounded-xl p-3 text-sm text-[#F2EBDD] focus:outline-none focus:border-[#D6B15A]"
+                          />
+                        </div>
+                      );
+                    })}
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <button
+                        type="button"
+                        disabled={!hasContent}
+                        onClick={() =>
+                          saveLabDraft(taskKey, `part_${wp.part}_lab`, wp.title, draft)
+                        }
+                        className="px-4 py-2 rounded-xl bg-[#D6B15A] text-[#090A0D] font-semibold text-xs hover:bg-[#E8D19A] disabled:opacity-40 cursor-pointer"
+                      >
+                        Save Part 3 Replies Locally
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLabOpenChecklistIds((prev) => ({ ...prev, [taskKey]: !prev[taskKey] }))
+                        }
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#202124] border border-[#303034] hover:border-[#D6B15A] text-xs font-semibold text-[#E8D19A] cursor-pointer"
+                      >
+                        <ClipboardCheck className="w-3.5 h-3.5" />
+                        {labOpenChecklistIds[taskKey] ? 'Hide Self-Check' : 'Self-Assessment Checklist'}
+                      </button>
+                    </div>
                   </div>
-                  <textarea
-                    rows={wp.part === 4 ? 7 : 4}
-                    value={draft}
-                    onChange={(e) => setLabPromptDrafts((prev) => ({ ...prev, [wp.id]: e.target.value }))}
-                    placeholder={`Write your ${wp.minWords}–${wp.maxWords} word response here...`}
-                    className="w-full bg-[#111214] border border-[#303034] rounded-xl p-4 text-sm text-[#F2EBDD] focus:outline-none focus:border-[#D6B15A]"
-                  />
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <button
-                      type="button"
-                      disabled={!draft.trim()}
-                      onClick={() =>
-                        saveLabDraft(taskKey, `part_${wp.part}_lab`, wp.title, draft)
-                      }
-                      className="px-4 py-2 rounded-xl bg-[#D6B15A] text-[#090A0D] font-semibold text-xs hover:bg-[#E8D19A] disabled:opacity-40 cursor-pointer"
-                    >
-                      Save Writing Draft Locally
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setLabOpenChecklistIds((prev) => ({ ...prev, [taskKey]: !prev[taskKey] }))
-                      }
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#202124] border border-[#303034] hover:border-[#D6B15A] text-xs font-semibold text-[#E8D19A] cursor-pointer"
-                    >
-                      <ClipboardCheck className="w-3.5 h-3.5" />
-                      {labOpenChecklistIds[taskKey] ? 'Hide Self-Check' : 'Self-Assessment Checklist'}
-                    </button>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-[#E8D19A]">Your Interactive Draft</span>
+                      <span
+                        className={`font-mono tabular-nums ${
+                          limit.status === 'within_limit'
+                            ? 'text-[#43A779]'
+                            : limit.status === 'empty'
+                            ? 'text-[#A7A29A]'
+                            : 'text-[#D69B44]'
+                        }`}
+                      >
+                        {limit.count} / {wp.minWords}–{wp.maxWords} words
+                      </span>
+                    </div>
+                    <textarea
+                      rows={wp.part === 4 ? 7 : 4}
+                      value={draft}
+                      onChange={(e) => setLabPromptDrafts((prev) => ({ ...prev, [wp.id]: e.target.value }))}
+                      placeholder={`Write your ${wp.minWords}–${wp.maxWords} word response here...`}
+                      className="w-full bg-[#111214] border border-[#303034] rounded-xl p-4 text-sm text-[#F2EBDD] focus:outline-none focus:border-[#D6B15A]"
+                    />
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <button
+                        type="button"
+                        disabled={!hasContent}
+                        onClick={() =>
+                          saveLabDraft(taskKey, `part_${wp.part}_lab`, wp.title, draft)
+                        }
+                        className="px-4 py-2 rounded-xl bg-[#D6B15A] text-[#090A0D] font-semibold text-xs hover:bg-[#E8D19A] disabled:opacity-40 cursor-pointer"
+                      >
+                        Save Writing Draft Locally
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLabOpenChecklistIds((prev) => ({ ...prev, [taskKey]: !prev[taskKey] }))
+                        }
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#202124] border border-[#303034] hover:border-[#D6B15A] text-xs font-semibold text-[#E8D19A] cursor-pointer"
+                      >
+                        <ClipboardCheck className="w-3.5 h-3.5" />
+                        {labOpenChecklistIds[taskKey] ? 'Hide Self-Check' : 'Self-Assessment Checklist'}
+                      </button>
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {labSavedMsgMap[taskKey] && (
                   <p className="text-xs text-[#43A779]">{labSavedMsgMap[taskKey]}</p>

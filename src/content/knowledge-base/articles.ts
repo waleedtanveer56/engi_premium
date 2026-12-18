@@ -367,7 +367,7 @@ export const KNOWLEDGE_BASE_ARTICLES: KnowledgeBaseArticle[] = [
     explanation:
       'The 50-minute Writing test is human-marked across four escalating tasks sharing a club/society context. Staying comfortably within the published word window ensures you give enough evidence of B2 grammar and vocabulary without rambling into errors.',
     keyRules: [
-      'Part 1: 5 short replies (1–5 words each) · Target <= 3 minutes.',
+      'Part 1: 5 short message replies — official syllabus expects individual words (no extended sentence writing) focused on communicative clarity; Engi Premium recommends 1–5 words each in <= 3 minutes.',
       'Part 2: 1 short form answer (20–30 words) · Target <= 7 minutes.',
       'Part 3: 3 forum/chat replies (30–40 words each) · Target <= 10 minutes.',
       'Part 4: 2 emails reacting to a sudden change — Informal (40–50 words) + Formal (120–150 words) · Reserve ~30 minutes including proofreading.',

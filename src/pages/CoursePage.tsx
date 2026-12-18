@@ -388,7 +388,7 @@ export function CoursePage({ onOpenLesson, onOpenVocabulary }: Props) {
                 Official ICAP ECS Exam Specification (110 Minutes)
               </h2>
               <span className="text-xs font-mono text-[#A7A29A]">
-                FAQ Reference: {OFFICIAL_ICAP_ECS_GUIDE.faqDate}
+                Verified {OFFICIAL_ICAP_ECS_GUIDE.lastVerifiedDate} · ICAP FAQ: {OFFICIAL_ICAP_ECS_GUIDE.faqDate}
               </span>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -418,6 +418,14 @@ export function CoursePage({ onOpenLesson, onOpenVocabulary }: Props) {
             <p className="text-xs text-[#F2EBDD] bg-[#111214] border border-[#303034] rounded-xl p-4 leading-relaxed">
               {OFFICIAL_ICAP_ECS_GUIDE.reportNote}
             </p>
+            <div className="bg-[#111214] border border-[#303034] rounded-xl p-4 space-y-1.5">
+              <p className="text-xs font-semibold text-[#E8D19A]">Official Authority Sources Checked</p>
+              <ul className="list-disc pl-4 text-xs text-[#A7A29A] space-y-0.5">
+                {OFFICIAL_ICAP_ECS_GUIDE.officialSources.map((src) => (
+                  <li key={src}>{src}</li>
+                ))}
+              </ul>
+            </div>
             <p className="text-xs text-[#A7A29A] leading-relaxed">
               {OFFICIAL_ICAP_ECS_GUIDE.disclaimer}
             </p>

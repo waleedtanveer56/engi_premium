@@ -194,24 +194,31 @@ export const TERM_TESTS: TermTestDefinition[] = [
 export const OFFICIAL_ICAP_ECS_GUIDE = {
   totalMinutes: 110,
   faqDate: 'November 3, 2026',
+  lastVerifiedDate: 'December 2026',
+  officialSources: [
+    'ICAP English Communication Skills Syllabus',
+    'ICAP ECS Official FAQs (dated November 3, 2026)',
+    'ICAP Official ECS Practice Test',
+    'British Council Aptis General Practice Test & Writing Marking Scales',
+  ],
   components: [
     {
       name: 'Core (Grammar & Vocabulary)',
       minutes: 25,
-      tasks: '25 Grammar MCQs (3 options each) + 25 Vocabulary items (word matching, definitions, usage, word pairs/collocations). Total: 50 items.',
-      purpose: 'Stabilises overall CEFR boundary calibration and serves in the ICAP average-score passing route when one skill is B1 and the other is B2.',
+      tasks: '25 Grammar MCQs (3 options each) + 25 Vocabulary items across 4 formats (word matching, word definitions, word usage, and word pairs / word combinations). Total: 50 items.',
+      purpose: 'Stabilises overall CEFR boundary calibration and contributes to the ICAP average-score compensatory passing route when one skill is B1 and the other is B2.',
     },
     {
       name: 'Reading',
       minutes: 35,
-      tasks: 'Part 1: 5 sentence completions (3 options) · Part 2: Two 6-sentence cohesion tasks (1st fixed) · Part 3: 4 opinions matched to 7 statements · Part 4: ~750-word text, 7 paragraphs, 8 headings (1 extra).',
-      purpose: 'Assesses sentence-level decoding, paragraph cohesion, attitude/opinion inference, and global paragraph main-idea comprehension.',
+      tasks: 'Part 1: 5 independent sentence-completion questions (3 options each) · Part 2: Two 6-sentence ordering tasks (1st sentence fixed) · Part 3: 4 opinions matched to 7 statements · Part 4: ~750-word passage, 7 target paragraphs, 8 headings (1 unused distractor).',
+      purpose: 'Assesses sentence-level comprehension, text cohesion, opinion/attitude inference, and paragraph main-idea matching.',
     },
     {
       name: 'Writing',
       minutes: 50,
-      tasks: 'Part 1: 5 word/short-phrase replies · Part 2: 20–30 words · Part 3: 3 responses (30–40 words each) · Part 4: Informal email (40–50 words) + Formal email (120–150 words) reacting to the same change.',
-      purpose: 'Examiner-marked assessment of communicative task fulfilment, grammatical control, lexical range, cohesion, punctuation, spelling, and register contrast.',
+      tasks: 'Part 1: 5 text messages — official syllabus specifies individual words with no extended sentence writing (Engi pacing tip: 1–5 words each in <=3 min) · Part 2: 20–30 words · Part 3: 3 questions (30–40 words each) · Part 4: Informal email (40–50 words) + Formal email (120–150 words) reacting to the same change.',
+      purpose: 'Examiner-marked assessment. Part 1 (0–3 scale) checks task fulfilment and communicative competence (spelling/capitalisation/grammar are not penalised there); Parts 2–4 assess task fulfilment, grammatical accuracy and range, vocabulary, cohesion, punctuation, spelling, and register.',
     },
   ],
   passingRoutes: [
@@ -231,7 +238,7 @@ export const OFFICIAL_ICAP_ECS_GUIDE = {
   reportNote:
     'ICAP’s ECS Result Card shows Pass/Fail only. The British Council emails the detailed Aptis Candidate Report showing individual skill scores and CEFR grades directly to examinees (if not received within 7 days of ICAP result declaration, contact examinations@icap.org.pk).',
   disclaimer:
-    'Engi Premium is an independent learning and examination-preparation resource. It is not an official ICAP or British Council product. Internal Engi practice percentages and rubric bands (Foundation to Practice Ready) cannot compute official Aptis skill scores or certify official CEFR grades.',
+    'Engi Premium is an independent learning and examination-preparation platform and is not affiliated with ICAP or the British Council. All practice questions, mock papers, and rubrics are independently created preparation materials; Engi practice percentages and readiness bands cannot compute official Aptis skill scores or predict official CEFR grades.',
 };
 
 export const REVISION_CARDS: RevisionCard[] = [
@@ -255,7 +262,7 @@ export const REVISION_CARDS: RevisionCard[] = [
     id: 'rc-3',
     category: 'grammar',
     front: 'Subject–Verb Agreement with Indefinite Pronouns',
-    back: 'Everyone, somebody, nobody, each, and every ALWAYS take a singular verb, even when followed by a plural "of" phrase.',
+    back: 'Everyone, somebody, nobody, and each take a singular verb—even when "each" is followed by a plural "of" phrase (note: "every" is used before a singular noun like "every trainee", never directly before "of").',
     example: 'Each of the trainees submits a weekly summary. / Everyone in the offices has received the memo.',
     lessonId: 8,
   },

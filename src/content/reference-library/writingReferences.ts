@@ -322,20 +322,20 @@ export const WRITING_SELF_CHECKLIST: Record<1 | 2 | 3 | 4, WritingSelfChecklistI
     {
       id: 'p1-task',
       criterion: 'Task completion',
-      question: 'Did I answer all 5 short messages directly with relevant facts?',
-      tip: 'No message should be left blank or unrelated.',
+      question: 'Did I answer all 5 short messages directly with relevant, intelligible facts?',
+      tip: 'Official syllabus marks task fulfilment & communication across all 5 messages; leave none blank.',
     },
     {
       id: 'p1-words',
       criterion: 'Vocabulary',
-      question: 'Is every reply concise (1–5 words) without unnecessary full paragraphs?',
-      tip: 'Short phrases ("At home", "Green tea") communicate clearly.',
+      question: 'Are replies individual words or ultra-short phrases (Engi pacing target: 1–5 words) with no extended sentences?',
+      tip: 'Short answers ("At home", "Green tea") avoid wasting Part 4 email time.',
     },
     {
       id: 'p1-spell',
       criterion: 'Punctuation & spelling',
-      question: 'Are key nouns and proper names spelt and capitalised accurately?',
-      tip: 'Capitalise days, cities, and proper nouns ("Saturday", "Lahore").',
+      question: 'Even though Part 1 does not penalise minor spelling/capitalisation slips if intelligible, are key nouns and proper names clear?',
+      tip: 'Practise clean spelling and capitals ("Saturday", "Lahore") as good habit for Parts 2–4.',
     },
   ],
   2: [

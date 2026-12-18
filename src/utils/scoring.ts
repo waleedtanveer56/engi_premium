@@ -156,10 +156,21 @@ export function computeLocalWritingSelfCheck(responses: {
   let earned = 0;
   const max = 100;
 
-  // Part 1: 5 short responses (15 pts)
-  const p1Filled = responses.part1.filter((s) => countWords(s) >= 1 && countWords(s) <= 8).length;
-  earned += p1Filled * 3;
-  if (p1Filled < 5) notes.push(`Part 1: ${5 - p1Filled} short message(s) missing or overly long.`);
+  // Part 1: 5 short responses (15 pts). Official rule: individual words / no extended sentences; Engi pacing tip: 1–5 words.
+  responses.part1.forEach((txt, idx) => {
+    const wc = countWords(txt);
+    if (wc >= 1 && wc <= 5) {
+      earned += 3;
+    } else if (wc >= 6 && wc <= 8) {
+      earned += 2;
+      notes.push(`Part 1 reply ${idx + 1} (${wc}w) is slightly long—Engi pacing target is 1–5 words.`);
+    } else if (wc > 8) {
+      earned += 1;
+      notes.push(`Part 1 reply ${idx + 1} (${wc}w) exceeds individual-word guidance—avoid extended sentences.`);
+    } else {
+      notes.push(`Part 1 reply ${idx + 1} is empty.`);
+    }
+  });
 
   // Part 2: 20-30 words (15 pts)
   const p2 = checkWordLimit(responses.part2, 20, 30);
@@ -213,6 +224,52 @@ export function computeLocalWritingSelfCheck(responses: {
   };
 }
 
+export function resolveLessonIdForTopic(topic: string, skill?: string): number {
+  const t = topic.toLowerCase();
+
+  if (t.includes('structure') && (t.includes('exam') || t.includes('icap'))) return 1;
+  if (t.includes('sentence construction') || t.includes('parts of speech') || t.includes('subject')) {
+    if (t.includes('agreement') || t.includes('question')) return 8;
+    return 3;
+  }
+  if (t.includes('article') || t.includes('determiner') || t.includes('noun') || t.includes('uncountable')) return 4;
+  if (t.includes('present')) return 5;
+  if (t.includes('past')) return 6;
+  if (t.includes('future')) return 7;
+  if (t.includes('agreement') || t.includes('indirect question') || t.includes('question')) return 8;
+  if (t.includes('modal') || t.includes('conditional')) return 9;
+  if (t.includes('preposition') || t.includes('linking')) return 10;
+  if (t.includes('passive') || t.includes('reported') || t.includes('compar')) return 11;
+  if (t.includes('relative') || t.includes('gerund') || t.includes('infinitive') || t.includes('advanced grammar')) return 12;
+
+  if (t.includes('word famil') || t.includes('phrasal')) return 17;
+  if (t.includes('collocation') || t.includes('word pair')) return 16;
+  if (t.includes('definition') || t.includes('word usage') || t.includes('context')) return 15;
+  if (t.includes('synonym') || t.includes('antonym')) return 14;
+  if (t.includes('prefix') || t.includes('suffix') || t.includes('vocab system')) return 13;
+
+  if (t.includes('reading part 1') || t.includes('sentence comprehension')) return 19;
+  if (t.includes('reading part 2') || t.includes('cohesion') || t.includes('ordering')) return 20;
+  if (t.includes('reading part 3') || t.includes('opinion matching')) return 22;
+  if (t.includes('reading part 4') || t.includes('heading') || t.includes('paraphrase')) return 23;
+  if (t.includes('reading') && (t.includes('speed') || t.includes('timing'))) return 24;
+
+  if (t.includes('writing part 1')) return 26;
+  if (t.includes('writing part 2') || t.includes('word limit')) return 27;
+  if (t.includes('writing part 3')) return 28;
+  if (t.includes('punctuation') || t.includes('sentence variety')) return 29;
+  if (t.includes('informal email')) return 30;
+  if (t.includes('formal email') || t.includes('register') || t.includes('email convention')) return 31;
+  if (t.includes('proofreading') || t.includes('editing')) return 32;
+  if (t.includes('trap') || t.includes('error')) return 33;
+  if (t.includes('readiness') || t.includes('mock')) return 34;
+
+  if (skill === 'vocabulary') return 14;
+  if (skill === 'reading') return 19;
+  if (skill === 'writing') return 25;
+  return 3;
+}
+
 export function computeWeakestTopics(
   errors: ErrorRecord[],
   attempts: QuizAttemptRecord[]
@@ -222,6 +279,7 @@ export function computeWeakestTopics(
   for (const err of errors) {
     if (err.resolved) continue;
     const key = `${err.skill}:${err.topic}`;
+    const resolvedLesson = err.lessonId === 2 ? resolveLessonIdForTopic(err.topic, err.skill) : err.lessonId;
     const existing = map.get(key);
     if (existing) {
       existing.mistakeCount += err.mistakeCount;
@@ -230,7 +288,7 @@ export function computeWeakestTopics(
         topic: err.topic,
         skill: err.skill,
         mistakeCount: err.mistakeCount,
-        lessonId: err.lessonId,
+        lessonId: resolvedLesson,
       });
     }
   }
@@ -247,7 +305,7 @@ export function computeWeakestTopics(
             topic,
             skill: att.skill === 'mixed' ? 'grammar' : att.skill,
             mistakeCount: 1,
-            lessonId: 3,
+            lessonId: resolveLessonIdForTopic(topic, att.skill),
           });
         }
       }
@@ -465,4 +523,66 @@ export function formatDuration(seconds: number): string {
   const mins = Math.floor(safe / 60);
   const secs = safe % 60;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+export function createSeededRng(seedInput: string): () => number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < seedInput.length; i++) {
+    h ^= seedInput.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  let state = h >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function fisherYatesShuffle<T>(items: readonly T[], rng: () => number = Math.random): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+export function selectDailyQuestions(
+  pool: readonly MCQQuestion[],
+  dateKey: string,
+  studentSeed = '',
+  count = 10
+): MCQQuestion[] {
+  if (pool.length === 0) return [];
+  const rng = createSeededRng(`daily:${dateKey}:${studentSeed}`);
+  const grammar = fisherYatesShuffle(pool.filter((q) => q.skill === 'grammar'), rng);
+  const vocab = fisherYatesShuffle(pool.filter((q) => q.skill === 'vocabulary'), rng);
+  const reading = fisherYatesShuffle(pool.filter((q) => q.skill === 'reading'), rng);
+
+  const selected: MCQQuestion[] = [];
+  const usedIds = new Set<string>();
+  const addFrom = (list: MCQQuestion[], target: number) => {
+    for (const q of list) {
+      if (selected.length >= count) break;
+      if (target <= 0) break;
+      if (!usedIds.has(q.id)) {
+        usedIds.add(q.id);
+        selected.push(q);
+        target--;
+      }
+    }
+  };
+
+  if (count >= 10) {
+    addFrom(grammar, 4);
+    addFrom(vocab, 4);
+    addFrom(reading, 2);
+  }
+  if (selected.length < count) {
+    const remainder = fisherYatesShuffle(pool, rng);
+    addFrom(remainder, count - selected.length);
+  }
+  return selected.slice(0, count);
 }
