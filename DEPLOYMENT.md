@@ -93,10 +93,21 @@ Uncomment the `r2_buckets` binding in `wrangler.jsonc` pointing `PRIVATE_RESOURC
 Set runtime secrets directly in Cloudflare (never commit secrets to Git):
 
 ```bash
-npx wrangler secret put ADMIN_EMAILS          # comma-separated lowercase admin emails
-npx wrangler secret put ENGI_LICENCE_SECRET   # optional commercial licence codes
-npx wrangler secret put YOUTUBE_API_KEY       # optional YouTube Data API v3 key
+npx wrangler secret put ADMIN_EMAILS            # comma-separated lowercase admin emails
+npx wrangler secret put ADMIN_BOOTSTRAP_SECRET  # one-time secret for registering first admin device
+npx wrangler secret put ENGI_LICENCE_SECRET     # optional commercial licence codes
+npx wrangler secret put YOUTUBE_API_KEY         # optional YouTube Data API v3 key
 ```
+
+### 5a. First Administrator Device Bootstrap & Recovery
+
+All `/api/admin/*` endpoints require a verified **registered admin device** (cryptographic proof + active session) whenever `DEVICE_ENFORCEMENT_MODE` is not `"off"`:
+
+1. Set `ADMIN_BOOTSTRAP_SECRET` to a high-entropy random string via `npx wrangler secret put ADMIN_BOOTSTRAP_SECRET`.
+2. Sign in with an email explicitly listed in `ADMIN_EMAILS` (with fresh login within 15 minutes).
+3. On **Register Your Primary Browser**, enter the `ADMIN_BOOTSTRAP_SECRET` once to register your first administrator browser device.
+4. The secret is strictly verified server-side, rate-limited, and marked consumed in `StudentDeviceDO` so it cannot be reused until a controlled reset occurs. Rotate or delete `ADMIN_BOOTSTRAP_SECRET` after initial bootstrap if you want extra defense in depth.
+5. **Admin Lockout Recovery:** If you lose your registered admin browser key, temporarily set `ADMIN_BOOTSTRAP_SECRET` again only after resetting your own admin `StudentDeviceDO` record (or temporarily flip `DEVICE_ENFORCEMENT_MODE="off"`, perform recovery, then re-enable `"observe"`/`"enforce"`).
 
 ---
 
@@ -106,18 +117,20 @@ Control enforcement via `wrangler.jsonc` `vars` (or Cloudflare Dashboard environ
 
 | Variable | Values | Purpose |
 | --- | --- | --- |
-| `DEVICE_ENFORCEMENT_MODE` | `off` \| `observe` \| `enforce` | Default `observe` |
-| `REQUIRE_ENROLLMENT_CODE` | `"true"` \| `"false"` | Default `"true"` in `enforce`, `"false"` in `observe` |
+| `DEVICE_ENFORCEMENT_MODE` | `off` \| `observe` \| `enforce` | Default `observe` (when unset). Invalid values **fail closed** with HTTP `503`. |
+| `REQUIRE_ENROLLMENT_CODE` | `"true"` \| `"false"` | Default `"true"` in `enforce`, `"false"` in `observe`. Invalid values **fail closed** with HTTP `503`. |
+
+> **Fail-Closed Safety:** Typos or unsupported values in `DEVICE_ENFORCEMENT_MODE` or `REQUIRE_ENROLLMENT_CODE`, or missing `STUDENT_DEVICE_DO` when `DEVICE_ENFORCEMENT_MODE="enforce"`, never downgrade security silently. `/api/health` returns `503` with `configValid: false`, and protected endpoints reject requests with `503 SERVER_MISCONFIGURED`.
 
 ### Recommended Rollout Order
 
-1. **Stage 1 — `DEVICE_ENFORCEMENT_MODE = "observe"`**:
-   - Existing approved students keep studying without disruption.
-   - Already-registered devices are strictly enforced; unregistered students see an optional **Register This Browser** action in **Profile & Settings**.
-   - Use **Admin Allowlist → Device Management** to issue one-time activation codes (only salted SHA-256 hashes are stored; copy and send each code privately to the student).
+1. **Stage 1 — `DEVICE_ENFORCEMENT_MODE = "observe"`, `REQUIRE_ENROLLMENT_CODE = "true"`**:
+   - Existing approved students keep studying without disruption while administrators keep full device protection on `/api/admin/*`.
+   - Already-registered devices are strictly enforced; unregistered students see the **Register This Browser** form (including the single-use activation code field when required) inside **Profile & Settings**.
+   - Use **Admin Allowlist → Device Management** to issue one-time activation codes (only salted SHA-256 hashes are stored; copy and send each code privately to the student). Asking students to sign in once before issuing a code ensures strongly consistent storage in `StudentDeviceDO`.
 2. **Stage 2 — `DEVICE_ENFORCEMENT_MODE = "enforce"`, `REQUIRE_ENROLLMENT_CODE = "true"`**:
    - Every approved student must register one browser using their valid one-time activation code before accessing `/api/course/*` or `/assets/aistudio/*.pdf`.
-   - Sharing credentials with a second device is blocked server-side with `409 DEVICE_MISMATCH`.
+   - Sharing credentials with a second device is blocked server-side with `409 DEVICE_ALREADY_REGISTERED` / `403 DEVICE_MISMATCH`.
    - Signing in again replaces any prior active session (`401 SESSION_REPLACED`).
 
 ---

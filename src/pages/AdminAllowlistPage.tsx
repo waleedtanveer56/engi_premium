@@ -60,7 +60,11 @@ interface DeviceAuditEntry {
 
 type PendingSensitiveAction =
   | { type: 'reset'; email: string }
-  | { type: 'revoke-sessions'; email: string };
+  | { type: 'revoke-sessions'; email: string }
+  | { type: 'issue-code'; email: string }
+  | { type: 'revoke-access'; email: string; purge: boolean }
+  | { type: 'restore-access'; entry: AllowlistEntry }
+  | { type: 'toggle-disable'; email: string; nextDisabled: boolean };
 
 export function AdminAllowlistPage() {
   const { reauthAdminWithPassword } = useAuth();
@@ -94,6 +98,7 @@ export function AdminAllowlistPage() {
     email: string;
     code: string;
     expiresAt: string;
+    note?: string;
   } | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
 
@@ -229,19 +234,37 @@ export function AdminAllowlistPage() {
     }
   };
 
-  const handleRevoke = async (email: string, purge = false) => {
+  const promptReauthForAction = (action: PendingSensitiveAction, message?: string) => {
+    setConfirmAction(action);
+    setReauthRequired(true);
+    setReauthPassword('');
+    setConfirmError(
+      message ||
+        'Please re-enter your administrator password to verify your identity before completing this sensitive action.'
+    );
+  };
+
+  const handleRevoke = async (email: string, purge = false, skipReauthPrompt = false): Promise<boolean> => {
     setBusyEmail(email);
     setFeedback(null);
     try {
-      const resp = await authenticatedFetch('/api/admin/allowlist', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, purge }),
-      });
-      const data = (await resp.json()) as { ok?: boolean; error?: string };
+      const resp = await authenticatedFetch(
+        '/api/admin/allowlist',
+        {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, purge }),
+        },
+        { skipGlobalInvalidation: true }
+      );
+      const data = (await resp.json()) as { ok?: boolean; code?: string; error?: string };
+      if (resp.status === 403 && data.code === 'REAUTH_REQUIRED' && !skipReauthPrompt) {
+        promptReauthForAction({ type: 'revoke-access', email, purge }, data.error);
+        return false;
+      }
       if (!resp.ok || !data.ok) {
         setFeedback({ ok: false, text: data.error || 'Failed to update access.' });
-        return;
+        return false;
       }
       setFeedback({
         ok: true,
@@ -250,88 +273,124 @@ export function AdminAllowlistPage() {
           : `Revoked course access and active sessions for ${email}.`,
       });
       await loadAllowlist();
+      return true;
     } finally {
       setBusyEmail(null);
     }
   };
 
-  const handleReapprove = async (entry: AllowlistEntry) => {
+  const handleReapprove = async (entry: AllowlistEntry, skipReauthPrompt = false): Promise<boolean> => {
     setBusyEmail(entry.email);
     setFeedback(null);
     try {
-      const resp = await authenticatedFetch('/api/admin/allowlist', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: entry.email,
-          fullName: entry.fullName,
-          note: entry.note,
-        }),
-      });
-      const data = (await resp.json()) as { ok?: boolean; error?: string };
+      const resp = await authenticatedFetch(
+        '/api/admin/allowlist',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: entry.email,
+            fullName: entry.fullName,
+            note: entry.note,
+          }),
+        },
+        { skipGlobalInvalidation: true }
+      );
+      const data = (await resp.json()) as { ok?: boolean; code?: string; error?: string };
+      if (resp.status === 403 && data.code === 'REAUTH_REQUIRED' && !skipReauthPrompt) {
+        promptReauthForAction({ type: 'restore-access', entry }, data.error);
+        return false;
+      }
       if (!resp.ok || !data.ok) {
         setFeedback({ ok: false, text: data.error || 'Failed to restore approval.' });
-        return;
+        return false;
       }
       setFeedback({ ok: true, text: `Restored approved access for ${entry.email}.` });
       await loadAllowlist();
+      return true;
     } finally {
       setBusyEmail(null);
     }
   };
 
-  const handleToggleDisable = async (email: string, nextDisabled: boolean) => {
+  const handleToggleDisable = async (
+    email: string,
+    nextDisabled: boolean,
+    skipReauthPrompt = false
+  ): Promise<boolean> => {
     setBusyEmail(email);
     setFeedback(null);
     try {
-      const resp = await authenticatedFetch('/api/admin/users/status', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, disabled: nextDisabled }),
-      });
-      const data = (await resp.json()) as { ok?: boolean; error?: string };
+      const resp = await authenticatedFetch(
+        '/api/admin/users/status',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, disabled: nextDisabled }),
+        },
+        { skipGlobalInvalidation: true }
+      );
+      const data = (await resp.json()) as { ok?: boolean; code?: string; error?: string };
+      if (resp.status === 403 && data.code === 'REAUTH_REQUIRED' && !skipReauthPrompt) {
+        promptReauthForAction({ type: 'toggle-disable', email, nextDisabled }, data.error);
+        return false;
+      }
       if (!resp.ok || !data.ok) {
         setFeedback({ ok: false, text: data.error || 'Failed to update account status.' });
-        return;
+        return false;
       }
       setFeedback({
         ok: true,
         text: nextDisabled ? `Disabled account and revoked sessions for ${email}.` : `Re-enabled account ${email}.`,
       });
       await loadAllowlist();
+      return true;
     } finally {
       setBusyEmail(null);
     }
   };
 
-  const handleIssueCode = async (email: string) => {
+  const handleIssueCode = async (email: string, skipReauthPrompt = false): Promise<boolean> => {
     setDeviceBusyEmail(email);
     setFeedback(null);
     try {
-      const resp = await authenticatedFetch('/api/admin/devices/issue-code', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, expiresInHours: 168 }),
-      });
+      const resp = await authenticatedFetch(
+        '/api/admin/devices/issue-code',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, expiresInHours: 168 }),
+        },
+        { skipGlobalInvalidation: true }
+      );
       const data = (await resp.json()) as {
         ok?: boolean;
+        code?: string;
         enrollmentCode?: string;
         expiresAt?: string;
+        note?: string;
         error?: string;
       };
+      if (resp.status === 403 && data.code === 'REAUTH_REQUIRED' && !skipReauthPrompt) {
+        promptReauthForAction({ type: 'issue-code', email }, data.error);
+        return false;
+      }
       if (!resp.ok || !data.ok || !data.enrollmentCode) {
         setFeedback({ ok: false, text: data.error || 'Unable to generate activation code.' });
-        return;
+        return false;
       }
       setCopiedCode(false);
       setIssuedCodeModal({
         email,
         code: data.enrollmentCode,
         expiresAt: data.expiresAt || new Date(Date.now() + 7 * 86400_000).toISOString(),
+        note: data.note,
       });
       await loadDevices();
+      return true;
     } catch {
       setFeedback({ ok: false, text: 'Network error while generating activation code.' });
+      return false;
     } finally {
       setDeviceBusyEmail(null);
     }
@@ -374,6 +433,31 @@ export function AdminAllowlistPage() {
         }
         setReauthPassword('');
         setReauthRequired(false);
+      }
+
+      if (confirmAction.type === 'issue-code') {
+        const ok = await handleIssueCode(confirmAction.email, true);
+        if (ok) setConfirmAction(null);
+        else setConfirmError('Unable to issue activation code. Please check status and retry.');
+        return;
+      }
+      if (confirmAction.type === 'revoke-access') {
+        const ok = await handleRevoke(confirmAction.email, confirmAction.purge, true);
+        if (ok) setConfirmAction(null);
+        else setConfirmError('Unable to update student access. Please retry.');
+        return;
+      }
+      if (confirmAction.type === 'restore-access') {
+        const ok = await handleReapprove(confirmAction.entry, true);
+        if (ok) setConfirmAction(null);
+        else setConfirmError('Unable to restore student access. Please retry.');
+        return;
+      }
+      if (confirmAction.type === 'toggle-disable') {
+        const ok = await handleToggleDisable(confirmAction.email, confirmAction.nextDisabled, true);
+        if (ok) setConfirmAction(null);
+        else setConfirmError('Unable to update account status. Please retry.');
+        return;
       }
 
       const endpoint =
@@ -982,6 +1066,11 @@ export function AdminAllowlistPage() {
               <p>
                 Expires {new Date(issuedCodeModal.expiresAt).toLocaleString()}. Only a salted hash is stored on the server, so this plaintext code <strong className="text-[#E8D19A]">will not be shown again</strong>.
               </p>
+              {issuedCodeModal.note && (
+                <p className="rounded-xl bg-[#D69B44]/10 border border-[#D69B44]/35 text-[#E8D19A] p-2.5">
+                  {issuedCodeModal.note}
+                </p>
+              )}
             </div>
 
             <div className="bg-[#111214] border border-[#D6B15A]/45 rounded-xl p-4 flex items-center justify-between gap-3">
@@ -1022,7 +1111,21 @@ export function AdminAllowlistPage() {
                   Confirm Sensitive Action
                 </p>
                 <h2 className="font-display text-xl font-semibold text-[#F2EBDD] mt-1">
-                  {confirmAction.type === 'reset' ? 'Reset Registered Device' : 'Revoke Active Sessions'}
+                  {confirmAction.type === 'reset'
+                    ? 'Reset Registered Device'
+                    : confirmAction.type === 'revoke-sessions'
+                    ? 'Revoke Active Sessions'
+                    : confirmAction.type === 'issue-code'
+                    ? 'Confirm Activation Code'
+                    : confirmAction.type === 'revoke-access'
+                    ? confirmAction.purge
+                      ? 'Delete Student Record'
+                      : 'Revoke Student Access'
+                    : confirmAction.type === 'restore-access'
+                    ? 'Restore Student Access'
+                    : confirmAction.nextDisabled
+                    ? 'Disable Student Account'
+                    : 'Re-enable Student Account'}
                 </h2>
               </div>
               <button
@@ -1038,7 +1141,17 @@ export function AdminAllowlistPage() {
             <p className="text-xs text-[#A7A29A] leading-relaxed">
               {confirmAction.type === 'reset'
                 ? `This will unbind the registered browser key, invalidate all active sessions, and clear any pending code for ${confirmAction.email}. Course approval will be preserved so they can register a replacement device after receiving a new activation code.`
-                : `This will immediately sign out all active sessions for ${confirmAction.email}. Their registered device key remains bound.`}
+                : confirmAction.type === 'revoke-sessions'
+                ? `This will immediately sign out all active sessions for ${confirmAction.email}. Their registered device key remains bound.`
+                : confirmAction.type === 'issue-code'
+                ? `Confirm your administrator password to issue a new single-use activation code for ${confirmAction.email}.`
+                : confirmAction.type === 'revoke-access'
+                ? confirmAction.purge
+                  ? `Confirm your administrator password to remove ${confirmAction.email} from the allowlist and revoke active sessions.`
+                  : `Confirm your administrator password to revoke course access and sign out active sessions for ${confirmAction.email}.`
+                : confirmAction.type === 'restore-access'
+                ? `Confirm your administrator password to restore course access for ${confirmAction.entry.email}.`
+                : `Confirm your administrator password to ${confirmAction.nextDisabled ? 'disable' : 're-enable'} ${confirmAction.email}.`}
             </p>
 
             {confirmAction.type === 'reset' && (
@@ -1101,7 +1214,9 @@ export function AdminAllowlistPage() {
                   ? 'Verify & Execute'
                   : confirmAction.type === 'reset'
                   ? 'Reset Device'
-                  : 'Revoke Sessions'}
+                  : confirmAction.type === 'revoke-sessions'
+                  ? 'Revoke Sessions'
+                  : 'Confirm Action'}
               </button>
             </div>
           </form>

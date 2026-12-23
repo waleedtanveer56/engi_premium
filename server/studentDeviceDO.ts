@@ -36,9 +36,12 @@ export interface StudentDeviceStateRecord {
   activationCodeHash: string | null;
   activationCodeSalt: string | null;
   activationCodeExpiresAt: number | null;
+  activationCodeIssuedAt?: number | null;
   activationCodeUsedAt: string | null;
   activationCodeAttempts: number;
   activationCodeLockedUntil: number | null;
+  lastConsumedExternalCodeHash?: string | null;
+  adminBootstrapConsumedAt?: string | null;
   updatedAt: string;
 }
 
@@ -94,6 +97,7 @@ interface PersistenceBackend {
   getChallenge(nonce: string): ChallengeRow | null;
   consumeChallenge(nonce: string): boolean;
   pruneChallenges(nowMs: number): void;
+  clearAllChallenges(): void;
   hasOrInsertNonce(nonce: string, expiresAt: number, nowMs: number): boolean; // returns true if inserted (fresh), false if duplicate
   appendAudit(entry: Omit<DeviceAuditEntry, 'id'>): void;
   listAudit(limit?: number): DeviceAuditEntry[];
@@ -117,9 +121,12 @@ function defaultState(uid: string, email: string, nowIso: string): StudentDevice
     activationCodeHash: null,
     activationCodeSalt: null,
     activationCodeExpiresAt: null,
+    activationCodeIssuedAt: null,
     activationCodeUsedAt: null,
     activationCodeAttempts: 0,
     activationCodeLockedUntil: null,
+    lastConsumedExternalCodeHash: null,
+    adminBootstrapConsumedAt: null,
     updatedAt: nowIso,
   };
 }
@@ -286,11 +293,33 @@ export class StudentDeviceController {
         const publicKeyJwk = body.publicKeyJwk;
         const deviceLabel = sanitizeDeviceLabel(typeof body.deviceLabel === 'string' ? body.deviceLabel : undefined);
         const requireCode = body.requireEnrollmentCode === true;
+        const bootstrapAuthorized = body.bootstrapAuthorized === true;
         const rawCode = typeof body.enrollmentCode === 'string' ? body.enrollmentCode.trim() : '';
         const externalCodeHash = typeof body.externalPendingCodeHash === 'string' ? body.externalPendingCodeHash : null;
         const externalCodeSalt = typeof body.externalPendingCodeSalt === 'string' ? body.externalPendingCodeSalt : null;
         const externalCodeExpiresAt =
           typeof body.externalPendingCodeExpiresAt === 'number' ? body.externalPendingCodeExpiresAt : null;
+        const externalCodeIssuedAt =
+          typeof body.externalPendingCodeIssuedAt === 'number' ? body.externalPendingCodeIssuedAt : 0;
+
+        if (bootstrapAuthorized) {
+          if (!this.store.checkAndBumpRateLimit('enroll:admin_bootstrap', 5, 15 * 60 * 1000, nowMs)) {
+            return jsonRes(
+              { ok: false, code: 'RATE_LIMITED', error: 'Too many administrator bootstrap attempts. Please wait 15 minutes.' },
+              429
+            );
+          }
+          if (state.adminBootstrapConsumedAt) {
+            return jsonRes(
+              {
+                ok: false,
+                code: 'BOOTSTRAP_ALREADY_CONSUMED',
+                error: 'Administrator first-device bootstrap was already used for this account state. Use a device reset or activation code.',
+              },
+              403
+            );
+          }
+        }
 
         if (!isValidPublicJwkEC(publicKeyJwk)) {
           return jsonRes(
@@ -336,14 +365,28 @@ export class StudentDeviceController {
           );
         }
 
-        // Determine authoritative pending code (prefer DO state, else KV email-bound fallback for pre-first-login accounts)
-        const activeCodeHash = state.activationCodeHash || externalCodeHash;
-        const activeCodeSalt = state.activationCodeHash ? state.activationCodeSalt : externalCodeSalt;
-        const activeCodeExpires = state.activationCodeHash ? state.activationCodeExpiresAt : externalCodeExpiresAt;
-        const usedExternalCode = !state.activationCodeHash && Boolean(externalCodeHash);
+        // Determine authoritative pending code:
+        // - Prefer active DO state (strongly consistent)
+        // - Only consider external KV pre-UID code if it has NOT been consumed previously
+        //   and is strictly newer than any DO code issuance timestamp.
+        const externalIsUsable = Boolean(
+          externalCodeHash &&
+            externalCodeSalt &&
+            externalCodeExpiresAt &&
+            externalCodeHash !== state.lastConsumedExternalCodeHash &&
+            (!state.activationCodeIssuedAt || externalCodeIssuedAt > state.activationCodeIssuedAt)
+        );
+        const doHasActiveCode = Boolean(
+          state.activationCodeHash && !state.activationCodeUsedAt && state.activationCodeExpiresAt && state.activationCodeExpiresAt > nowMs
+        );
+        const useExternalCode = !doHasActiveCode && externalIsUsable;
+        const activeCodeHash = useExternalCode ? externalCodeHash : state.activationCodeHash;
+        const activeCodeSalt = useExternalCode ? externalCodeSalt : state.activationCodeSalt;
+        const activeCodeExpires = useExternalCode ? externalCodeExpiresAt : state.activationCodeExpiresAt;
 
         let consumedCode = false;
-        if (requireCode) {
+        let consumedExternal = false;
+        if (requireCode && !bootstrapAuthorized) {
           if (!rawCode) {
             return jsonRes(
               {
@@ -403,6 +446,7 @@ export class StudentDeviceController {
             );
           }
           consumedCode = true;
+          consumedExternal = useExternalCode;
         }
 
         // Atomically consume challenge and register public key + initial session
@@ -432,17 +476,24 @@ export class StudentDeviceController {
           activationCodeHash: consumedCode ? null : state.activationCodeHash,
           activationCodeSalt: consumedCode ? null : state.activationCodeSalt,
           activationCodeExpiresAt: consumedCode ? null : state.activationCodeExpiresAt,
+          activationCodeIssuedAt: consumedCode ? state.activationCodeIssuedAt ?? nowMs : state.activationCodeIssuedAt ?? null,
           activationCodeUsedAt: consumedCode ? nowIso : state.activationCodeUsedAt,
           activationCodeAttempts: 0,
           activationCodeLockedUntil: null,
+          lastConsumedExternalCodeHash: consumedExternal && externalCodeHash
+            ? externalCodeHash
+            : state.lastConsumedExternalCodeHash ?? null,
+          adminBootstrapConsumedAt: bootstrapAuthorized ? nowIso : state.adminBootstrapConsumedAt ?? null,
           updatedAt: nowIso,
         };
         this.store.putState(registeredState);
         this.store.appendAudit({
-          eventType: 'device_registered',
+          eventType: bootstrapAuthorized ? 'admin_bootstrap_enrolled' : 'device_registered',
           actorEmail: email,
           deviceLabel,
-          detail: consumedCode
+          detail: bootstrapAuthorized
+            ? 'Registered administrator primary device using one-time bootstrap authorization.'
+            : consumedCode
             ? 'Registered primary device using single-use activation code.'
             : 'Registered primary device.',
           createdAt: nowIso,
@@ -452,7 +503,8 @@ export class StudentDeviceController {
           ok: true,
           sessionId,
           sessionVersion: nextSessionVersion,
-          consumedExternalCode: consumedCode && usedExternalCode,
+          consumedExternalCode: consumedExternal,
+          adminBootstrapped: bootstrapAuthorized,
           summary: toPublicDeviceSummary(registeredState),
         });
       }
@@ -673,34 +725,101 @@ export class StudentDeviceController {
       }
 
       if (action === '/session/logout') {
-        if (!uid) return jsonRes({ ok: false, error: 'UID required.' }, 400);
+        if (!uid) return jsonRes({ ok: false, code: 'INVALID_IDENTITY', error: 'UID required.' }, 400);
         const state = this.store.getState();
-        if (!state) return jsonRes({ ok: true });
-        const providedSessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
-        if (!providedSessionId || (state.currentSessionId && timingSafeEqualHex(providedSessionId, state.currentSessionId))) {
-          const updated: StudentDeviceStateRecord = {
-            ...state,
-            currentSessionId: null,
-            sessionVersion: state.sessionVersion + 1,
-            updatedAt: nowIso,
-          };
-          this.store.putState(updated);
-          this.store.appendAudit({
-            eventType: 'session_logout',
-            actorEmail: email || state.email,
-            deviceLabel: state.deviceLabel,
-            detail: 'Student signed out; active session invalidated.',
-            createdAt: nowIso,
-          });
+        if (!state || !state.publicKeyJwk || state.deviceStatus !== 'active') {
+          return jsonRes(
+            { ok: false, code: 'DEVICE_NOT_REGISTERED', error: 'No active registered device exists for this account.' },
+            403
+          );
         }
-        return jsonRes({ ok: true });
+        const providedSessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
+        if (!providedSessionId || providedSessionId.length < 16 || providedSessionId.length > 256) {
+          return jsonRes(
+            { ok: false, code: 'SESSION_ID_REQUIRED', error: 'A valid active session identifier is required to sign out.' },
+            400
+          );
+        }
+        if (!state.currentSessionId) {
+          return jsonRes(
+            { ok: false, code: 'SESSION_EXPIRED', error: 'No active session exists for this account.' },
+            401
+          );
+        }
+        if (!timingSafeEqualHex(providedSessionId, state.currentSessionId)) {
+          return jsonRes(
+            { ok: false, code: 'SESSION_REPLACED', error: 'Provided session identifier does not match the active session.' },
+            401
+          );
+        }
+
+        const updated: StudentDeviceStateRecord = {
+          ...state,
+          currentSessionId: null,
+          sessionVersion: state.sessionVersion + 1,
+          updatedAt: nowIso,
+        };
+        this.store.putState(updated);
+        this.store.appendAudit({
+          eventType: 'session_logout',
+          actorEmail: email || state.email,
+          deviceLabel: state.deviceLabel,
+          detail: 'Student signed out from verified registered device; active session invalidated.',
+          createdAt: nowIso,
+        });
+        return jsonRes({ ok: true, sessionVersion: updated.sessionVersion });
+      }
+
+      if (action === '/admin/sync-pending-code') {
+        if (!uid || !email) return jsonRes({ ok: false, error: 'UID and email required.' }, 400);
+        const codeHash = typeof body.codeHash === 'string' ? body.codeHash : '';
+        const codeSalt = typeof body.codeSalt === 'string' ? body.codeSalt : '';
+        const expiresAtMs = typeof body.expiresAtMs === 'number' ? body.expiresAtMs : 0;
+        const issuedAtMs = typeof body.issuedAtMs === 'number' ? body.issuedAtMs : nowMs;
+        if (!codeHash || !codeSalt || expiresAtMs <= nowMs) {
+          return jsonRes({ ok: true, synced: false, shouldDeleteKv: true });
+        }
+        const state = this.ensureState(uid, email);
+        if (state.lastConsumedExternalCodeHash === codeHash) {
+          return jsonRes({ ok: true, synced: false, shouldDeleteKv: true, summary: toPublicDeviceSummary(state) });
+        }
+        if (state.activationCodeIssuedAt && issuedAtMs <= state.activationCodeIssuedAt) {
+          return jsonRes({ ok: true, synced: false, shouldDeleteKv: true, summary: toPublicDeviceSummary(state) });
+        }
+        const updated: StudentDeviceStateRecord = {
+          ...state,
+          activationCodeHash: codeHash,
+          activationCodeSalt: codeSalt,
+          activationCodeExpiresAt: expiresAtMs,
+          activationCodeIssuedAt: issuedAtMs,
+          activationCodeUsedAt: null,
+          activationCodeAttempts: 0,
+          activationCodeLockedUntil: null,
+          updatedAt: nowIso,
+        };
+        this.store.putState(updated);
+        this.store.appendAudit({
+          eventType: 'enrollment_code_synced',
+          actorEmail: typeof body.actorEmail === 'string' ? body.actorEmail : 'system',
+          deviceLabel: state.deviceLabel,
+          detail: 'Promoted pre-login pending activation code into strongly consistent device record.',
+          createdAt: nowIso,
+        });
+        return jsonRes({ ok: true, synced: true, shouldDeleteKv: true, summary: toPublicDeviceSummary(updated) });
       }
 
       if (action === '/admin/issue-code') {
         if (!uid || !email) return jsonRes({ ok: false, error: 'UID and email required.' }, 400);
+        if (!this.store.checkAndBumpRateLimit('admin:issue_code', 20, 15 * 60 * 1000, nowMs)) {
+          return jsonRes(
+            { ok: false, code: 'RATE_LIMITED', error: 'Too many activation codes issued for this student recently. Please wait a few minutes.' },
+            429
+          );
+        }
         const codeHash = typeof body.codeHash === 'string' ? body.codeHash : '';
         const codeSalt = typeof body.codeSalt === 'string' ? body.codeSalt : '';
         const expiresAtMs = typeof body.expiresAtMs === 'number' ? body.expiresAtMs : nowMs + 7 * 24 * 60 * 60 * 1000;
+        const issuedAtMs = typeof body.issuedAtMs === 'number' ? body.issuedAtMs : nowMs;
         const actorEmail = typeof body.actorEmail === 'string' ? body.actorEmail : 'admin';
 
         if (!codeHash || !codeSalt) {
@@ -713,6 +832,7 @@ export class StudentDeviceController {
           activationCodeHash: codeHash,
           activationCodeSalt: codeSalt,
           activationCodeExpiresAt: expiresAtMs,
+          activationCodeIssuedAt: Math.max(issuedAtMs, (state.activationCodeIssuedAt || 0) + 1),
           activationCodeUsedAt: null,
           activationCodeAttempts: 0,
           activationCodeLockedUntil: null,
@@ -753,10 +873,11 @@ export class StudentDeviceController {
           activationCodeUsedAt: null,
           activationCodeAttempts: 0,
           activationCodeLockedUntil: null,
+          adminBootstrapConsumedAt: null,
           updatedAt: nowIso,
         };
         this.store.putState(updated);
-        this.store.pruneChallenges(nowMs + DEVICE_CHALLENGE_TTL_MS + 1000); // Invalidate outstanding challenges
+        this.store.clearAllChallenges();
         this.store.appendAudit({
           eventType: 'device_reset',
           actorEmail,
@@ -828,6 +949,9 @@ export function createMemoryDevicePersistence(): PersistenceBackend {
       for (const [key, row] of challenges.entries()) {
         if (row.expiresAt <= nowMs || row.consumed) challenges.delete(key);
       }
+    },
+    clearAllChallenges() {
+      challenges.clear();
     },
     hasOrInsertNonce(nonce, expiresAt, nowMs) {
       for (const [key, exp] of nonces.entries()) {
@@ -970,6 +1094,9 @@ function createSqlitePersistence(sql: SqlStorageLike): PersistenceBackend {
     pruneChallenges(nowMs) {
       sql.exec('DELETE FROM challenges WHERE expires_at <= ? OR consumed = 1', nowMs);
     },
+    clearAllChallenges() {
+      sql.exec('DELETE FROM challenges');
+    },
     hasOrInsertNonce(nonce, expiresAt, nowMs) {
       sql.exec('DELETE FROM used_nonces WHERE expires_at <= ?', nowMs);
       const existing = sql.exec('SELECT nonce FROM used_nonces WHERE nonce = ?', nonce).toArray();
@@ -1041,6 +1168,17 @@ export class StudentDeviceDO {
   }
 
   async fetch(request: Request): Promise<Response> {
-    return this.controller.handle(request);
+    try {
+      return await this.controller.handle(request);
+    } catch {
+      return jsonRes(
+        {
+          ok: false,
+          code: 'DEVICE_SERVICE_UNAVAILABLE',
+          error: 'Device verification storage is temporarily unavailable. Please try again in a moment.',
+        },
+        503
+      );
+    }
   }
 }

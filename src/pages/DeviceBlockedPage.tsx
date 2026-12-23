@@ -25,6 +25,40 @@ export function DeviceBlockedPage({ onSignedOut }: Props) {
     onSignedOut();
   };
 
+  const code = denialInfo?.code || 'DEVICE_MISMATCH';
+  const copyByCode: Record<string, { kicker: string; heading: string; body: string }> = {
+    DEVICE_ALREADY_REGISTERED: {
+      kicker: 'Device Verification Blocked',
+      heading: 'This account is already registered on another device.',
+      body: 'To protect course licences against account sharing, each Engi Premium student account is locked to one registered browser installation.',
+    },
+    DEVICE_MISMATCH: {
+      kicker: 'Device Verification Blocked',
+      heading: 'This account is already registered on another device.',
+      body: 'This browser does not match the browser originally registered for your account. Sign in from your registered device or request an administrator reset.',
+    },
+    DEVICE_PROOF_INVALID: {
+      kicker: 'Verification Failed',
+      heading: 'This browser could not verify your account security key.',
+      body: 'The cryptographic check did not match your registered browser. Please use your registered browser or contact the administrator for a reset.',
+    },
+    SESSION_REPLACED: {
+      kicker: 'Session Signed Out',
+      heading: 'Your active session was replaced by another sign-in.',
+      body: 'Only one active study session is allowed per account. Sign out and sign back in from your registered browser to continue.',
+    },
+    CRYPTO_UNSUPPORTED: {
+      kicker: 'Browser Compatibility',
+      heading: 'Your browser cannot verify device security.',
+      body: 'Please open Engi Premium in an up-to-date Chrome, Safari, Edge, or Firefox browser with site storage enabled.',
+    },
+  };
+  const copy = copyByCode[code] || {
+    kicker: 'Device Verification Blocked',
+    heading: 'Access from this browser is not authorized.',
+    body: 'Each Engi Premium student account is protected by single-device verification. Please use your registered browser or contact your administrator.',
+  };
+
   return (
     <div className="min-h-screen bg-[#090A0D] text-[#F2EBDD] flex flex-col justify-center px-4 py-10">
       <div className="max-w-lg w-full mx-auto space-y-6">
@@ -41,14 +75,13 @@ export function DeviceBlockedPage({ onSignedOut }: Props) {
 
           <div className="space-y-2">
             <p className="text-xs font-mono uppercase tracking-wider text-[#CF6666]">
-              Device Verification Blocked
+              {copy.kicker}
             </p>
             <h1 className="font-display text-2xl font-semibold text-[#F2EBDD]">
-              This account is already registered on another device.
+              {copy.heading}
             </h1>
             <p className="text-sm text-[#A7A29A] leading-relaxed">
-              {denialInfo?.message ||
-                'To protect course licences against account sharing, each Engi Premium student account is locked to one registered browser installation.'}
+              {copy.body}
             </p>
           </div>
 

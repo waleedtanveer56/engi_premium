@@ -391,6 +391,7 @@ describe('Firebase ID Token + Cloudflare KV Allowlist Security', () => {
     const env: WorkerApiEnv = {
       APPROVED_STUDENTS_KV: kv,
       ADMIN_EMAILS: adminEmail,
+      DEVICE_ENFORCEMENT_MODE: 'off',
       tokenVerifierOptions: { jwks: [jwk], nowSeconds: now },
     };
 

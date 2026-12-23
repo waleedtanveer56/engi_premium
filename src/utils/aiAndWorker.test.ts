@@ -243,6 +243,7 @@ describe('AI-Free Cloudflare Worker / Express API Handler', () => {
     const adminEnv: WorkerApiEnv = {
       ...baseEnv,
       ADMIN_EMAILS: 'admin@example.com',
+      DEVICE_ENFORCEMENT_MODE: 'off',
     };
     await adminEnv.APPROVED_STUDENTS_KV!.put(
       'approved:candidate99@example.com',

@@ -4,7 +4,7 @@ import {
   broadcastSessionEvent,
   buildRequestProofHeaders,
   clearStoredSessionHandle,
-  ensureDeviceKeyPair,
+  getOrCreateCandidateKey,
   getStoredDeviceKey,
   getStoredSessionHandle,
   saveStoredSessionHandle,
@@ -37,6 +37,7 @@ export interface ServerAuthSession {
   emailVerified: true;
   approved: true;
   isAdmin: boolean;
+  isAdminBootstrapEligible?: boolean;
   enforcementMode?: DeviceEnforcementMode;
   requireEnrollmentCode?: boolean;
   hasPendingEnrollmentCode?: boolean;
@@ -308,7 +309,25 @@ async function requestDeviceChallenge(purpose: 'enroll' | 'session'): Promise<st
   return data.nonce;
 }
 
-export async function enrollCurrentDevice(enrollmentCode?: string): Promise<{
+async function checkServerEnrollmentStatus(): Promise<PublicDeviceSummary | null> {
+  try {
+    const resp = await authenticatedFetch(
+      '/api/device/status',
+      { method: 'GET' },
+      { skipGlobalInvalidation: true, skipDeviceProof: true }
+    );
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as { ok?: boolean; summary?: PublicDeviceSummary };
+    return data.ok && data.summary ? data.summary : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function enrollCurrentDevice(
+  enrollmentCode?: string,
+  options: { adminBootstrapSecret?: string } = {}
+): Promise<{
   sessionId: string;
   sessionVersion: number;
   summary: PublicDeviceSummary;
@@ -318,26 +337,51 @@ export async function enrollCurrentDevice(enrollmentCode?: string): Promise<{
     throw new AuthApiError(401, 'UNAUTHENTICATED', 'Please sign in first.');
   }
 
-  const keyRecord = await ensureDeviceKeyPair(user.uid, { forceRegenerate: true });
+  // Reuse an existing local key if present — NEVER overwrite an existing private key
+  // before the server confirms enrollment state!
+  const keyRecord = await getOrCreateCandidateKey(user.uid);
   const nonce = await requestDeviceChallenge('enroll');
   const signature = await signChallengeWithStoredKey(keyRecord, 'enroll', nonce);
   const deviceLabel = detectFriendlyDeviceLabel();
 
-  const resp = await authenticatedFetch(
-    '/api/device/enroll',
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        challengeNonce: nonce,
-        signature,
-        publicKeyJwk: keyRecord.publicKeyJwk,
-        deviceLabel,
-        enrollmentCode: enrollmentCode?.trim() || undefined,
-      }),
-    },
-    { skipGlobalInvalidation: true, skipDeviceProof: true }
-  );
+  const bootstrapSecret = options.adminBootstrapSecret?.trim() || undefined;
+  let resp: Response;
+  try {
+    resp = await authenticatedFetch(
+      '/api/device/enroll',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          challengeNonce: nonce,
+          signature,
+          publicKeyJwk: keyRecord.publicKeyJwk,
+          deviceLabel,
+          enrollmentCode: enrollmentCode?.trim() || undefined,
+          adminBootstrapSecret: bootstrapSecret,
+        }),
+      },
+      { skipGlobalInvalidation: true, skipDeviceProof: true }
+    );
+  } catch (networkErr) {
+    // Ambiguous network error: check server status to see if registration actually succeeded
+    const statusSummary = await checkServerEnrollmentStatus();
+    if (statusSummary?.hasRegisteredDevice) {
+      try {
+        return await createOrRotateDeviceSession();
+      } catch {
+        // Fall through to report network error without overwriting local key
+      }
+    }
+    throw new AuthApiError(
+      503,
+      'DEVICE_SERVICE_UNAVAILABLE',
+      networkErr instanceof Error
+        ? 'Connection was interrupted during device registration. Please check your internet connection and retry.'
+        : 'Unable to reach device verification service.'
+    );
+  }
+
   const data = (await resp.json()) as {
     ok?: boolean;
     sessionId?: string;
@@ -462,22 +506,34 @@ export async function createOrRotateDeviceSession(): Promise<{
 }
 
 export async function logoutDeviceSessionOnServer(uid: string): Promise<void> {
+  // Read the local session handle BEFORE clearing it so we can send a cryptographically signed logout
   const handle = getStoredSessionHandle(uid);
-  clearStoredSessionHandle(uid);
-  broadcastSessionEvent({ type: 'session_logout', uid });
-  if (!auth.currentUser) return;
+  const canSendSignedLogout = Boolean(auth.currentUser && handle?.sessionId);
+
   try {
-    await authenticatedFetch(
-      '/api/device/logout',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId: handle?.sessionId || '' }),
-      },
-      { skipGlobalInvalidation: true, skipDeviceProof: true }
-    );
+    if (canSendSignedLogout && handle) {
+      const controller = new AbortController();
+      const timeoutId = globalThis.setTimeout(() => controller.abort(), 4000);
+      try {
+        await authenticatedFetch(
+          '/api/device/logout',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sessionId: handle.sessionId }),
+            signal: controller.signal,
+          },
+          { skipGlobalInvalidation: true, skipDeviceProof: false }
+        );
+      } finally {
+        globalThis.clearTimeout(timeoutId);
+      }
+    }
   } catch {
-    // Non-blocking on sign out
+    // Non-blocking on sign out; private device key in IndexedDB is ALWAYS preserved
+  } finally {
+    clearStoredSessionHandle(uid);
+    broadcastSessionEvent({ type: 'session_logout', uid });
   }
 }
 

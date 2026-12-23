@@ -66,6 +66,7 @@ export interface DeviceSecurityState {
   enforcementMode: DeviceEnforcementMode;
   requireEnrollmentCode: boolean;
   hasPendingEnrollmentCode: boolean;
+  isAdminBootstrapEligible: boolean;
   hasRegisteredDevice: boolean;
   registeredDeviceLabel: string | null;
   registeredAt: string | null;
@@ -87,7 +88,10 @@ interface AuthContextValue {
   clearAuthError: () => void;
   setStudentProfileState: (profile: StudentProfile) => void;
   loginWithEmail: (email: string, password: string) => Promise<boolean>;
-  registerCurrentDevice: (enrollmentCode?: string) => Promise<{ ok: boolean; message?: string; code?: string }>;
+  registerCurrentDevice: (
+    enrollmentCode?: string,
+    options?: { adminBootstrapSecret?: string }
+  ) => Promise<{ ok: boolean; message?: string; code?: string }>;
   reauthAdminWithPassword: (password: string) => Promise<{ ok: boolean; message: string }>;
   resendVerificationEmail: () => Promise<{ ok: boolean; message: string }>;
   refreshVerificationStatus: () => Promise<AuthStatus>;
@@ -144,6 +148,7 @@ function buildDeviceInfo(session: ServerAuthSession): DeviceSecurityState {
     hasPendingEnrollmentCode: Boolean(
       session.hasPendingEnrollmentCode ?? session.device?.hasPendingEnrollmentCode
     ),
+    isAdminBootstrapEligible: Boolean(session.isAdminBootstrapEligible),
     hasRegisteredDevice: Boolean(session.device?.hasRegisteredDevice),
     registeredDeviceLabel: session.device?.deviceLabel ?? null,
     registeredAt: session.device?.registeredAt ?? null,
@@ -437,7 +442,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               await createOrRotateDeviceSession();
               if (authFlowEpoch.current !== epoch) return 'loading';
             }
-          } else if (mode === 'enforce') {
+          } else if (mode === 'enforce' || verifiedSession.isAdmin) {
             lockProtectedMemory();
             setSession(verifiedSession);
             setDenialInfo(null);
@@ -601,7 +606,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const registerCurrentDevice = useCallback(
-    async (enrollmentCode?: string): Promise<{ ok: boolean; message?: string; code?: string }> => {
+    async (
+      enrollmentCode?: string,
+      options?: { adminBootstrapSecret?: string }
+    ): Promise<{ ok: boolean; message?: string; code?: string }> => {
       const current = auth.currentUser;
       if (!current) {
         return { ok: false, code: 'UNAUTHENTICATED', message: 'Please sign in first.' };
@@ -616,7 +624,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       const epoch = ++authFlowEpoch.current;
       try {
-        await enrollCurrentDevice(enrollmentCode);
+        await enrollCurrentDevice(enrollmentCode, options);
         if (authFlowEpoch.current !== epoch) return { ok: false, message: 'Request superseded.' };
 
         const verifiedSession = await verifyServerSession(false);

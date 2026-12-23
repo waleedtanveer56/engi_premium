@@ -48,6 +48,7 @@ export function ProfileSettingsPage({ profile, resources = [], onProfileUpdate, 
   const { deviceInfo, registerCurrentDevice } = useAuth();
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [enrollingDevice, setEnrollingDevice] = useState(false);
+  const [deviceCode, setDeviceCode] = useState('');
   const [deviceFeedback, setDeviceFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Profile form
@@ -63,21 +64,39 @@ export function ProfileSettingsPage({ profile, resources = [], onProfileUpdate, 
   const [licenceMsg, setLicenceMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [verifyingCode, setVerifyingCode] = useState(false);
 
-  const handleVoluntaryEnroll = async () => {
+  const handleVoluntaryEnroll = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (enrollingDevice || !deviceInfo?.cryptoSupported) return;
+    const needsCode = Boolean(deviceInfo.requireEnrollmentCode);
+    const trimmedCode = deviceCode.trim();
+    if (needsCode && !trimmedCode) {
+      setDeviceFeedback({
+        ok: false,
+        text: 'Enter the single-use activation code issued by your administrator to register this browser.',
+      });
+      return;
+    }
+
     setEnrollingDevice(true);
     setDeviceFeedback(null);
     try {
-      const res = await registerCurrentDevice();
+      const res = await registerCurrentDevice(trimmedCode || undefined);
       if (res.ok) {
+        setDeviceCode('');
         setDeviceFeedback({
           ok: true,
-          text: 'This browser is now registered to your account with a hardware-backed security key.',
+          text: 'This browser is now registered to your account with a browser-stored cryptographic security key.',
         });
       } else {
-        setDeviceFeedback({
-          ok: false,
-          text: res.message || 'Unable to register this device right now.',
-        });
+        let message = res.message || 'Unable to register this browser right now. Please try again.';
+        if (res.code === 'ENROLLMENT_CODE_INVALID') {
+          message = 'That activation code was not recognized. Check the code or ask your administrator for a new one.';
+        } else if (res.code === 'ENROLLMENT_CODE_EXPIRED') {
+          message = 'That activation code has expired. Request a fresh code from your administrator.';
+        } else if (res.code === 'RATE_LIMITED') {
+          message = 'Too many attempts. Please wait 15 minutes before trying again.';
+        }
+        setDeviceFeedback({ ok: false, text: message });
       }
     } finally {
       setEnrollingDevice(false);
@@ -488,8 +507,8 @@ export function ProfileSettingsPage({ profile, resources = [], onProfileUpdate, 
 
       {/* Registered Device & Active Session Status */}
       {deviceInfo && (
-        <section className="bg-[#18191C] border border-[#303034] rounded-2xl p-6 space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <section className="bg-[#18191C] border border-[#303034] rounded-2xl p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
             <div className="space-y-1">
               <h2 className="font-display text-xl font-semibold text-[#F2EBDD] inline-flex items-center gap-2">
                 <Laptop className="w-5 h-5 text-[#D6B15A]" />
@@ -497,31 +516,66 @@ export function ProfileSettingsPage({ profile, resources = [], onProfileUpdate, 
               </h2>
               <p className="text-xs text-[#A7A29A] leading-relaxed">
                 {deviceInfo.hasRegisteredDevice
-                  ? `Bound to ${deviceInfo.registeredDeviceLabel || deviceInfo.detectedDeviceLabel}. Switching devices requires an administrator reset.`
-                  : 'This browser is not bound yet. You can register this browser now so your account stays protected.'}
+                  ? `Bound to ${deviceInfo.registeredDeviceLabel || deviceInfo.detectedDeviceLabel} using a browser-stored cryptographic security key. Switching devices requires an administrator reset.`
+                  : 'This browser is not bound yet. Register this primary browser so your account stays protected without signing you out.'}
               </p>
             </div>
-            {deviceInfo.hasRegisteredDevice ? (
+            {deviceInfo.hasRegisteredDevice && (
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#43A779] shrink-0">
                 <CheckCircle2 className="w-4 h-4" />
                 Verified Device
               </span>
-            ) : (
-              deviceInfo.enforcementMode !== 'off' &&
-              !deviceInfo.requireEnrollmentCode && (
-                <button
-                  type="button"
-                  onClick={() => void handleVoluntaryEnroll()}
-                  disabled={enrollingDevice || !deviceInfo.cryptoSupported}
-                  className="px-4 py-2 rounded-xl bg-[#D6B15A] text-[#090A0D] font-semibold text-xs hover:bg-[#E8D19A] disabled:opacity-60 shrink-0 cursor-pointer"
-                >
-                  {enrollingDevice ? 'Registering...' : 'Register This Browser'}
-                </button>
-              )
             )}
           </div>
+
+          {!deviceInfo.hasRegisteredDevice && deviceInfo.enforcementMode !== 'off' && (
+            <form onSubmit={(e) => void handleVoluntaryEnroll(e)} className="space-y-3 pt-1">
+              {(deviceInfo.requireEnrollmentCode || deviceInfo.hasPendingEnrollmentCode) && (
+                <div className="space-y-1.5">
+                  <label htmlFor="profile-device-code" className="block text-xs text-[#E8D19A]">
+                    One-Time Activation Code{' '}
+                    {deviceInfo.requireEnrollmentCode ? '(required)' : '(if provided by admin)'}
+                  </label>
+                  <div className="relative max-w-sm">
+                    <KeyRound className="w-4 h-4 text-[#A7A29A] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id="profile-device-code"
+                      type="text"
+                      value={deviceCode}
+                      onChange={(e) => setDeviceCode(e.target.value.toUpperCase())}
+                      placeholder="XXXX-XXXX-XXXX"
+                      autoComplete="one-time-code"
+                      className="w-full bg-[#111214] border border-[#303034] rounded-xl pl-10 pr-4 py-2 text-sm font-mono tracking-wider text-[#F2EBDD] placeholder-[#A7A29A]/60 focus:outline-none focus:border-[#D6B15A]"
+                    />
+                  </div>
+                  <p className="text-[11px] text-[#A7A29A]">
+                    Ask your Engi Premium administrator for your single-use activation code. Codes are never stored in browser storage.
+                  </p>
+                </div>
+              )}
+
+              {!deviceInfo.cryptoSupported && (
+                <p className="text-xs text-[#CF6666]">
+                  {deviceInfo.compatibilityError ||
+                    'Your browser does not support Web Crypto and IndexedDB security storage.'}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={enrollingDevice || !deviceInfo.cryptoSupported}
+                className="px-4 py-2.5 rounded-xl bg-[#D6B15A] text-[#090A0D] font-semibold text-xs hover:bg-[#E8D19A] disabled:opacity-60 cursor-pointer"
+              >
+                {enrollingDevice ? 'Registering Browser...' : 'Register This Browser'}
+              </button>
+            </form>
+          )}
+
           {deviceFeedback && (
-            <p className={`text-xs ${deviceFeedback.ok ? 'text-[#43A779]' : 'text-[#CF6666]'}`}>
+            <p
+              role={deviceFeedback.ok ? 'status' : 'alert'}
+              className={`text-xs ${deviceFeedback.ok ? 'text-[#43A779]' : 'text-[#CF6666]'}`}
+            >
               {deviceFeedback.text}
             </p>
           )}

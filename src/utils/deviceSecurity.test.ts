@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { type KVNamespaceLike, type WorkerApiEnv } from '../../server/api';
+import { getProtectedCourseBundle } from '../../server/courseContent';
 import type { JwkKey } from '../../server/firebaseJwt';
-import { createInMemoryDeviceDONamespace } from '../../server/studentDeviceDO';
+import { StudentDeviceDO, createInMemoryDeviceDONamespace } from '../../server/studentDeviceDO';
 import worker from '../worker';
 import {
   PROOF_HEADERS,
@@ -194,6 +196,7 @@ async function setupEnv(mode: 'off' | 'observe' | 'enforce' = 'enforce', require
     APPROVED_STUDENTS_KV: kv,
     STUDENT_DEVICE_DO: doNamespace,
     ADMIN_EMAILS: 'admin@example.com',
+    ADMIN_BOOTSTRAP_SECRET: 'test-bootstrap-secret-999',
     DEVICE_ENFORCEMENT_MODE: mode,
     REQUIRE_ENROLLMENT_CODE: requireCode ? 'true' : 'false',
     ASSETS: createWorkerAssetsMock(),
@@ -219,15 +222,39 @@ async function setupEnv(mode: 'off' | 'observe' | 'enforce' = 'enforce', require
 
 type TestWorkerEnv = WorkerApiEnv & { ASSETS: ReturnType<typeof createWorkerAssetsMock> };
 
-async function issueEnrollmentCode(env: TestWorkerEnv, adminToken: string, email: string) {
+async function bootstrapAdminDevice(env: TestWorkerEnv, adminToken: string) {
+  const adminKey = await generateDeviceKeyPair();
+  const res = await enrollDevice(
+    env,
+    adminToken,
+    adminKey,
+    undefined,
+    'uid-admin',
+    'test-bootstrap-secret-999'
+  );
+  assert.equal(res.status, 200, 'Expected admin bootstrap enrollment to succeed');
+  const data = (await res.json()) as { ok: boolean; sessionId: string; adminBootstrapped?: boolean };
+  assert.equal(data.ok, true);
+  assert.equal(data.adminBootstrapped, true);
+  return { adminKey, adminSessionId: data.sessionId };
+}
+
+async function issueEnrollmentCode(
+  env: TestWorkerEnv,
+  adminToken: string,
+  adminKey: Awaited<ReturnType<typeof generateDeviceKeyPair>>,
+  adminSessionId: string,
+  email: string
+) {
   const res = await worker.fetch(
-    new Request('https://engi.example.com/api/admin/devices/issue-code', {
+    await makeSignedRequest({
+      url: 'https://engi.example.com/api/admin/devices/issue-code',
       method: 'POST',
-      headers: {
-        authorization: `Bearer ${adminToken}`,
-        'content-type': 'application/json',
-      },
       body: JSON.stringify({ email, expiresInHours: 24 }),
+      token: adminToken,
+      sessionId: adminSessionId,
+      thumbprint: adminKey.thumbprint,
+      privateKey: adminKey.privateKey,
     }),
     env
   );
@@ -243,7 +270,8 @@ async function enrollDevice(
   token: string,
   deviceKey: Awaited<ReturnType<typeof generateDeviceKeyPair>>,
   enrollmentCode?: string,
-  uid = 'uid-student-a'
+  uid = 'uid-student-a',
+  adminBootstrapSecret?: string
 ) {
   const chRes = await worker.fetch(
     new Request('https://engi.example.com/api/device/challenge', {
@@ -280,6 +308,7 @@ async function enrollDevice(
         publicKeyJwk: deviceKey.publicKeyJwk,
         deviceLabel: 'Chrome on Windows',
         enrollmentCode,
+        adminBootstrapSecret,
       }),
     }),
     env
@@ -355,10 +384,24 @@ describe('Single-Device Cryptographic Security Upgrade', () => {
     assert.ok(winnerData.sessionId);
     assert.equal(loserData.code, 'DEVICE_ALREADY_REGISTERED');
 
-    // Admin device listing shows registered device and never leaks enrollment code or private keys
-    const listRes = await worker.fetch(
+    // Unregistered admin device MUST be rejected on /api/admin/*
+    const unregisteredAdminRes = await worker.fetch(
       new Request('https://engi.example.com/api/admin/devices', {
         headers: { authorization: `Bearer ${adminToken}` },
+      }),
+      env
+    );
+    assert.equal(unregisteredAdminRes.status, 403);
+
+    // Bootstrap admin's registered device and verify admin device listing never leaks secrets/private keys
+    const { adminKey, adminSessionId } = await bootstrapAdminDevice(env, adminToken);
+    const listRes = await worker.fetch(
+      await makeSignedRequest({
+        url: 'https://engi.example.com/api/admin/devices',
+        token: adminToken,
+        sessionId: adminSessionId,
+        thumbprint: adminKey.thumbprint,
+        privateKey: adminKey.privateKey,
       }),
       env
     );
@@ -366,6 +409,7 @@ describe('Single-Device Cryptographic Security Upgrade', () => {
     const listJson = await listRes.text();
     assert.equal(listJson.includes('"d":'), false);
     assert.equal(listJson.includes('privateKey'), false);
+    assert.equal(listJson.includes('test-bootstrap-secret-999'), false);
   });
 
   it('rejects missing, invalid, reused, and locked-out enrollment codes while storing only hashes', async () => {
@@ -377,8 +421,15 @@ describe('Single-Device Cryptographic Security Upgrade', () => {
     assert.equal(missingRes.status, 403);
     assert.equal(((await missingRes.json()) as { code: string }).code, 'ENROLLMENT_CODE_REQUIRED');
 
-    // Issue real code and verify plaintext is NEVER stored in KV
-    const code = await issueEnrollmentCode(env, adminToken, 'student.a@example.com');
+    // Bootstrap admin and issue real code; verify plaintext is NEVER stored in KV
+    const { adminKey, adminSessionId } = await bootstrapAdminDevice(env, adminToken);
+    const code = await issueEnrollmentCode(
+      env,
+      adminToken,
+      adminKey,
+      adminSessionId,
+      'student.a@example.com'
+    );
     const kvDump = Array.from(kv.raw.values()).join('\n');
     assert.equal(kvDump.includes(code), false);
 
@@ -405,7 +456,14 @@ describe('Single-Device Cryptographic Security Upgrade', () => {
     const deviceA = await generateDeviceKeyPair();
     const deviceB = await generateDeviceKeyPair();
 
-    const code = await issueEnrollmentCode(env, adminToken, 'student.a@example.com');
+    const { adminKey, adminSessionId } = await bootstrapAdminDevice(env, adminToken);
+    const code = await issueEnrollmentCode(
+      env,
+      adminToken,
+      adminKey,
+      adminSessionId,
+      'student.a@example.com'
+    );
     const enrollRes = await enrollDevice(env, studentToken, deviceA, code);
     assert.equal(enrollRes.status, 200);
     const { sessionId } = (await enrollRes.json()) as { sessionId: string };
@@ -549,7 +607,14 @@ describe('Single-Device Cryptographic Security Upgrade', () => {
     const deviceA = await generateDeviceKeyPair();
     const deviceB = await generateDeviceKeyPair();
 
-    const code1 = await issueEnrollmentCode(env, adminToken, 'student.a@example.com');
+    const { adminKey, adminSessionId } = await bootstrapAdminDevice(env, adminToken);
+    const code1 = await issueEnrollmentCode(
+      env,
+      adminToken,
+      adminKey,
+      adminSessionId,
+      'student.a@example.com'
+    );
     const enrollRes = await enrollDevice(env, studentToken, deviceA, code1);
     const { sessionId: session1 } = (await enrollRes.json()) as { sessionId: string };
 
@@ -597,32 +662,42 @@ describe('Single-Device Cryptographic Security Upgrade', () => {
       }),
       env
     );
-    assert.equal(forgedAdmin.status, 403);
+    assert.equal(forgedAdmin.status, 401); // No device proof even attempted
 
-    // Stale admin auth_time (> 15m) rejected with REAUTH_REQUIRED
-    const staleReset = await worker.fetch(
-      new Request('https://engi.example.com/api/admin/devices/reset', {
-        method: 'POST',
-        headers: {
-          authorization: `Bearer ${staleAdminToken}`,
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({ email: 'student.a@example.com' }),
-      }),
-      env
-    );
-    assert.equal(staleReset.status, 403);
-    assert.equal(((await staleReset.json()) as { code: string }).code, 'REAUTH_REQUIRED');
+    // Stale admin auth_time (> 15m) rejected with REAUTH_REQUIRED on reset, issue-code, revoke-sessions, users/status, and DELETE allowlist
+    for (const [url, method, body] of [
+      ['https://engi.example.com/api/admin/devices/reset', 'POST', { email: 'student.a@example.com' }],
+      ['https://engi.example.com/api/admin/devices/issue-code', 'POST', { email: 'student.a@example.com' }],
+      ['https://engi.example.com/api/admin/devices/revoke-sessions', 'POST', { email: 'student.a@example.com' }],
+      ['https://engi.example.com/api/admin/users/status', 'POST', { email: 'student.a@example.com', disabled: true }],
+      ['https://engi.example.com/api/admin/allowlist', 'DELETE', { email: 'student.a@example.com' }],
+    ] as const) {
+      const staleRes = await worker.fetch(
+        await makeSignedRequest({
+          url,
+          method,
+          body: JSON.stringify(body),
+          token: staleAdminToken,
+          sessionId: adminSessionId,
+          thumbprint: adminKey.thumbprint,
+          privateKey: adminKey.privateKey,
+        }),
+        env
+      );
+      assert.equal(staleRes.status, 403, `Expected 403 REAUTH_REQUIRED on ${method} ${url}`);
+      assert.equal(((await staleRes.json()) as { code: string }).code, 'REAUTH_REQUIRED');
+    }
 
-    // Fresh admin reset invalidates old device and allows replacement with new code
+    // Fresh signed admin reset invalidates old device and allows replacement with new code
     const resetRes = await worker.fetch(
-      new Request('https://engi.example.com/api/admin/devices/reset', {
+      await makeSignedRequest({
+        url: 'https://engi.example.com/api/admin/devices/reset',
         method: 'POST',
-        headers: {
-          authorization: `Bearer ${adminToken}`,
-          'content-type': 'application/json',
-        },
         body: JSON.stringify({ email: 'student.a@example.com', reason: 'Laptop replaced' }),
+        token: adminToken,
+        sessionId: adminSessionId,
+        thumbprint: adminKey.thumbprint,
+        privateKey: adminKey.privateKey,
       }),
       env
     );
@@ -641,24 +716,106 @@ describe('Single-Device Cryptographic Security Upgrade', () => {
     assert.equal(afterResetOldKey.status, 403);
 
     // New device registers successfully with new code
-    const code2 = await issueEnrollmentCode(env, adminToken, 'student.a@example.com');
+    const code2 = await issueEnrollmentCode(
+      env,
+      adminToken,
+      adminKey,
+      adminSessionId,
+      'student.a@example.com'
+    );
     const enrollB = await enrollDevice(env, studentToken, deviceB, code2);
     assert.equal(enrollB.status, 200);
     const { sessionId: sessionB } = (await enrollB.json()) as { sessionId: string };
 
-    // Logout invalidates active session immediately
-    const logoutRes = await worker.fetch(
+    // UNSIGNED / SECOND-DEVICE logout attempt MUST fail & MUST NOT kill active session!
+    const unsignedLogout = await worker.fetch(
       new Request('https://engi.example.com/api/device/logout', {
         method: 'POST',
         headers: {
           authorization: `Bearer ${studentToken}`,
           'content-type': 'application/json',
         },
+        body: JSON.stringify({ sessionId: '' }),
+      }),
+      env
+    );
+    assert.equal(unsignedLogout.status, 401);
+
+    // Signed logout with EMPTY sessionId MUST fail (400) & preserve active session
+    const emptyLogout = await worker.fetch(
+      await makeSignedRequest({
+        url: 'https://engi.example.com/api/device/logout',
+        method: 'POST',
+        body: JSON.stringify({ sessionId: '' }),
+        token: studentToken,
+        sessionId: sessionB,
+        thumbprint: deviceB.thumbprint,
+        privateKey: deviceB.privateKey,
+      }),
+      env
+    );
+    assert.equal(emptyLogout.status, 400);
+
+    // Signed logout with WRONG sessionId MUST fail (403) & preserve active session
+    const wrongSessionLogout = await worker.fetch(
+      await makeSignedRequest({
+        url: 'https://engi.example.com/api/device/logout',
+        method: 'POST',
+        body: JSON.stringify({ sessionId: session1 }),
+        token: studentToken,
+        sessionId: sessionB,
+        thumbprint: deviceB.thumbprint,
+        privateKey: deviceB.privateKey,
+      }),
+      env
+    );
+    assert.equal(wrongSessionLogout.status, 403);
+
+    // Verify legitimate active session STILL works after all those blocked logout attacks!
+    const stillAlive = await worker.fetch(
+      await makeSignedRequest({
+        url: 'https://engi.example.com/api/course/lessons',
+        token: studentToken,
+        sessionId: sessionB,
+        thumbprint: deviceB.thumbprint,
+        privateKey: deviceB.privateKey,
+      }),
+      env
+    );
+    assert.equal(stillAlive.status, 200);
+
+    // Legitimate signed logout from registered device invalidates session immediately
+    const logoutNonce = generateSecureNonce(18);
+    const logoutRes = await worker.fetch(
+      await makeSignedRequest({
+        url: 'https://engi.example.com/api/device/logout',
+        method: 'POST',
         body: JSON.stringify({ sessionId: sessionB }),
+        token: studentToken,
+        sessionId: sessionB,
+        thumbprint: deviceB.thumbprint,
+        privateKey: deviceB.privateKey,
+        nonce: logoutNonce,
       }),
       env
     );
     assert.equal(logoutRes.status, 200);
+
+    // Replayed logout proof rejected
+    const replayLogout = await worker.fetch(
+      await makeSignedRequest({
+        url: 'https://engi.example.com/api/device/logout',
+        method: 'POST',
+        body: JSON.stringify({ sessionId: sessionB }),
+        token: studentToken,
+        sessionId: sessionB,
+        thumbprint: deviceB.thumbprint,
+        privateKey: deviceB.privateKey,
+        nonce: logoutNonce,
+      }),
+      env
+    );
+    assert.equal(replayLogout.status, 401);
 
     const afterLogout = await worker.fetch(
       await makeSignedRequest({
@@ -672,16 +829,265 @@ describe('Single-Device Cryptographic Security Upgrade', () => {
     );
     assert.equal(afterLogout.status, 401);
 
-    // Audit log preserves reset + enrollment events
+    // Audit log preserves reset + enrollment + logout events
     const auditRes = await worker.fetch(
-      new Request('https://engi.example.com/api/admin/devices/audit?email=student.a@example.com', {
-        headers: { authorization: `Bearer ${adminToken}` },
+      await makeSignedRequest({
+        url: 'https://engi.example.com/api/admin/devices/audit?email=student.a@example.com',
+        token: adminToken,
+        sessionId: adminSessionId,
+        thumbprint: adminKey.thumbprint,
+        privateKey: adminKey.privateKey,
       }),
       env
     );
     assert.equal(auditRes.status, 200);
     const auditData = (await auditRes.json()) as { auditLog: Array<{ eventType: string }> };
     assert.ok(auditData.auditLog.length >= 3);
+
+    // Valid signed DELETE /api/admin/allowlist with fresh auth succeeds (no nonce double-consumption)
+    const deleteAllowlistRes = await worker.fetch(
+      await makeSignedRequest({
+        url: 'https://engi.example.com/api/admin/allowlist',
+        method: 'DELETE',
+        body: JSON.stringify({ email: 'student.a@example.com' }),
+        token: adminToken,
+        sessionId: adminSessionId,
+        thumbprint: adminKey.thumbprint,
+        privateKey: adminKey.privateKey,
+      }),
+      env
+    );
+    assert.equal(deleteAllowlistRes.status, 200);
+    assert.equal(((await deleteAllowlistRes.json()) as { action: string }).action, 'revoked');
+
+    // Restoring a revoked email with stale auth fails with REAUTH_REQUIRED
+    const restoreStaleRes = await worker.fetch(
+      await makeSignedRequest({
+        url: 'https://engi.example.com/api/admin/allowlist',
+        method: 'POST',
+        body: JSON.stringify({ email: 'student.a@example.com' }),
+        token: staleAdminToken,
+        sessionId: adminSessionId,
+        thumbprint: adminKey.thumbprint,
+        privateKey: adminKey.privateKey,
+      }),
+      env
+    );
+    assert.equal(restoreStaleRes.status, 403);
+    assert.equal(((await restoreStaleRes.json()) as { code: string }).code, 'REAUTH_REQUIRED');
+
+    // Restoring with fresh auth succeeds
+    const restoreFreshRes = await worker.fetch(
+      await makeSignedRequest({
+        url: 'https://engi.example.com/api/admin/allowlist',
+        method: 'POST',
+        body: JSON.stringify({ email: 'student.a@example.com' }),
+        token: adminToken,
+        sessionId: adminSessionId,
+        thumbprint: adminKey.thumbprint,
+        privateKey: adminKey.privateKey,
+      }),
+      env
+    );
+    assert.equal(restoreFreshRes.status, 200);
+  });
+
+  it('fails closed on invalid enforcement config, DO exceptions, and enforces admin bootstrap & pre-UID code anti-replay', async () => {
+    const { env, kv, rsaKey, approve, studentToken, adminToken, staleAdminToken } =
+      await setupEnv('enforce', true);
+
+    // Invalid DEVICE_ENFORCEMENT_MODE fails closed with 503 on health and protected routes
+    const badModeEnv = { ...env, DEVICE_ENFORCEMENT_MODE: 'enforc' };
+    const badHealth = await worker.fetch(new Request('https://engi.example.com/api/health'), badModeEnv);
+    assert.equal(badHealth.status, 503);
+    assert.equal(((await badHealth.json()) as { configValid: boolean }).configValid, false);
+
+    const badCourse = await worker.fetch(
+      new Request('https://engi.example.com/api/course/bundle', {
+        headers: { authorization: `Bearer ${studentToken}` },
+      }),
+      badModeEnv
+    );
+    assert.equal(badCourse.status, 503);
+
+    // Invalid REQUIRE_ENROLLMENT_CODE fails closed
+    const badBool = await worker.fetch(
+      new Request('https://engi.example.com/api/health'),
+      { ...env, REQUIRE_ENROLLMENT_CODE: 'maybe' }
+    );
+    assert.equal(badBool.status, 503);
+
+    // Missing STUDENT_DEVICE_DO in enforce mode fails closed
+    const noDo = await worker.fetch(
+      new Request('https://engi.example.com/api/course/bundle', {
+        headers: { authorization: `Bearer ${studentToken}` },
+      }),
+      { ...env, STUDENT_DEVICE_DO: undefined }
+    );
+    assert.equal(noDo.status, 503);
+
+    // Throwing DO stub returns clean structured 503 (never uncaught error or fail-open)
+    const crashingEnv = {
+      ...env,
+      STUDENT_DEVICE_DO: {
+        idFromName: (name: string) => ({ toString: () => name }),
+        get: () => ({
+          fetch: async () => {
+            throw new Error('SQLite temporarily unavailable');
+          },
+        }),
+      },
+    };
+    const crashRes = await worker.fetch(
+      new Request('https://engi.example.com/api/course/bundle', {
+        headers: { authorization: `Bearer ${studentToken}` },
+      }),
+      crashingEnv
+    );
+    assert.equal(crashRes.status, 503);
+    assert.equal(((await crashRes.json()) as { code: string }).code, 'DEVICE_SERVICE_UNAVAILABLE');
+
+    // Admin bootstrap security: rejects student, rejects wrong secret, rejects stale admin, succeeds once for allowlisted fresh admin
+    const studentKey = await generateDeviceKeyPair();
+    const studentBootstrapAttempt = await enrollDevice(
+      env,
+      studentToken,
+      studentKey,
+      undefined,
+      'uid-student-a',
+      'test-bootstrap-secret-999'
+    );
+    assert.equal(studentBootstrapAttempt.status, 403);
+
+    const adminKey = await generateDeviceKeyPair();
+    const wrongBootstrap = await enrollDevice(
+      env,
+      adminToken,
+      adminKey,
+      undefined,
+      'uid-admin',
+      'wrong-secret'
+    );
+    assert.equal(wrongBootstrap.status, 403);
+
+    const staleBootstrap = await enrollDevice(
+      env,
+      staleAdminToken,
+      adminKey,
+      undefined,
+      'uid-admin',
+      'test-bootstrap-secret-999'
+    );
+    assert.equal(staleBootstrap.status, 403);
+
+    const okBootstrap = await enrollDevice(
+      env,
+      adminToken,
+      adminKey,
+      undefined,
+      'uid-admin',
+      'test-bootstrap-secret-999'
+    );
+    assert.equal(okBootstrap.status, 200);
+    const { sessionId: adminSessionId } = (await okBootstrap.json()) as { sessionId: string };
+
+    // Second device attempting admin bootstrap while registered is blocked (409)
+    const adminKey2 = await generateDeviceKeyPair();
+    const reuseBootstrap = await enrollDevice(
+      env,
+      adminToken,
+      adminKey2,
+      undefined,
+      'uid-admin',
+      'test-bootstrap-secret-999'
+    );
+    assert.equal(reuseBootstrap.status, 409);
+
+    // Pre-UID KV pending code sync + replay guard (use a brand-new student email that has NEVER signed in)
+    const preloginEmail = 'prelogin.student@example.com';
+    const preloginUid = 'uid-prelogin-student';
+    await approve(preloginEmail);
+    const preloginEnv: TestWorkerEnv = env;
+    const preloginToken = await signJwt(rsaKey, {
+      sub: preloginUid,
+      email: preloginEmail,
+      email_verified: true,
+    });
+
+    const preCodeRes = await worker.fetch(
+      await makeSignedRequest({
+        url: 'https://engi.example.com/api/admin/devices/issue-code',
+        method: 'POST',
+        body: JSON.stringify({ email: preloginEmail }),
+        token: adminToken,
+        sessionId: adminSessionId,
+        thumbprint: adminKey.thumbprint,
+        privateKey: adminKey.privateKey,
+      }),
+      preloginEnv
+    );
+    assert.equal(preCodeRes.status, 200);
+    const preCodeData = (await preCodeRes.json()) as { enrollmentCode: string; storedIn: string };
+    assert.equal(preCodeData.storedIn, 'pending_pre_login_kv');
+    assert.ok(kv.raw.has(`pending_enroll_code:${preloginEmail}`));
+
+    // Student signs in -> pre-UID code promoted to DO and deleted from KV
+    const preCodeKvRaw = kv.raw.get(`pending_enroll_code:${preloginEmail}`);
+    assert.ok(preCodeKvRaw);
+    const sessSync = await worker.fetch(
+      new Request('https://engi.example.com/api/auth/session', {
+        headers: { authorization: `Bearer ${preloginToken}` },
+      }),
+      preloginEnv
+    );
+    assert.equal(sessSync.status, 200);
+    assert.equal(kv.raw.has(`pending_enroll_code:${preloginEmail}`), false);
+
+    // Student enrolls cleanly using promoted code
+    const preloginKey = await generateDeviceKeyPair();
+    const enrolled = await enrollDevice(
+      preloginEnv,
+      preloginToken,
+      preloginKey,
+      preCodeData.enrollmentCode,
+      preloginUid
+    );
+    assert.equal(enrolled.status, 200);
+
+    // Admin resets device, then stale KV copy of the already-consumed code is re-injected -> replay MUST fail
+    const resetRes2 = await worker.fetch(
+      await makeSignedRequest({
+        url: 'https://engi.example.com/api/admin/devices/reset',
+        method: 'POST',
+        body: JSON.stringify({ email: preloginEmail, reason: 'Replay check' }),
+        token: adminToken,
+        sessionId: adminSessionId,
+        thumbprint: adminKey.thumbprint,
+        privateKey: adminKey.privateKey,
+      }),
+      preloginEnv
+    );
+    assert.equal(resetRes2.status, 200);
+    kv.raw.set(`pending_enroll_code:${preloginEmail}`, preCodeKvRaw);
+    const replayPreCode = await enrollDevice(
+      preloginEnv,
+      preloginToken,
+      await generateDeviceKeyPair(),
+      preCodeData.enrollmentCode,
+      preloginUid
+    );
+    assert.equal(replayPreCode.status, 403);
+
+    // Admin endpoints enforce device check even in OBSERVE mode
+    const obs = await setupEnv('observe', true);
+    const obsAdminBlocked = await worker.fetch(
+      new Request('https://engi.example.com/api/admin/devices', {
+        headers: { authorization: `Bearer ${obs.adminToken}` },
+      }),
+      obs.env
+    );
+    assert.equal(obsAdminBlocked.status, 403);
+    assert.equal(((await obsAdminBlocked.json()) as { code: string }).code, 'DEVICE_NOT_REGISTERED');
   });
 
   it('supports safe rollout modes: observe allows unregistered, off bypasses device check without losing auth', async () => {
@@ -730,6 +1136,110 @@ describe('Single-Device Cryptographic Security Upgrade', () => {
     }
   });
 
+  it('executes StudentDeviceDO SQLite persistence cleanly for enroll, verify, logout, and reset', async () => {
+    const dbs: DatabaseSync[] = [];
+    const instances = new Map<string, StudentDeviceDO>();
+    const getSqliteDo = (name: string) => {
+      let inst = instances.get(name);
+      if (!inst) {
+        const db = new DatabaseSync(':memory:');
+        dbs.push(db);
+        const sqlAdapter = {
+          exec(query: string, ...bindings: unknown[]) {
+            if (bindings.length === 0) {
+              if (/^\s*SELECT/i.test(query)) {
+                const rows = db.prepare(query).all() as Array<Record<string, unknown>>;
+                return { toArray: () => rows };
+              }
+              db.exec(query);
+              return { toArray: () => [] };
+            }
+            const stmt = db.prepare(query);
+            const params = bindings as Array<string | number | bigint | null | Uint8Array>;
+            if (/^\s*SELECT/i.test(query)) {
+              const rows = stmt.all(...params) as Array<Record<string, unknown>>;
+              return { toArray: () => rows };
+            }
+            stmt.run(...params);
+            return { toArray: () => [] };
+          },
+        };
+        inst = new StudentDeviceDO({ storage: { sql: sqlAdapter } });
+        instances.set(name, inst);
+      }
+      return inst;
+    };
+
+    const doEnv = await setupEnv('enforce', true);
+    const sqliteEnv: TestWorkerEnv = {
+      ...doEnv.env,
+      STUDENT_DEVICE_DO: {
+        idFromName: (name: string) => ({ toString: () => name }),
+        get: (id: { toString(): string }) => ({
+          fetch: (input: RequestInfo | URL, init?: RequestInit) =>
+            getSqliteDo(id.toString()).fetch(
+              input instanceof Request ? input : new Request(String(input), init)
+            ),
+        }),
+      },
+    };
+
+    // Bootstrap admin and run a student enroll -> verify -> logout -> reset flow against real SQLite
+    const { adminKey, adminSessionId } = await bootstrapAdminDevice(sqliteEnv, doEnv.adminToken);
+    const code = await issueEnrollmentCode(
+      sqliteEnv,
+      doEnv.adminToken,
+      adminKey,
+      adminSessionId,
+      'student.a@example.com'
+    );
+    const studentKey = await generateDeviceKeyPair();
+    const enrollRes = await enrollDevice(sqliteEnv, doEnv.studentToken, studentKey, code);
+    assert.equal(enrollRes.status, 200);
+    const { sessionId } = (await enrollRes.json()) as { sessionId: string };
+
+    const protectedRes = await worker.fetch(
+      await makeSignedRequest({
+        url: 'https://engi.example.com/api/course/lessons',
+        token: doEnv.studentToken,
+        sessionId,
+        thumbprint: studentKey.thumbprint,
+        privateKey: studentKey.privateKey,
+      }),
+      sqliteEnv
+    );
+    assert.equal(protectedRes.status, 200);
+
+    const logoutRes = await worker.fetch(
+      await makeSignedRequest({
+        url: 'https://engi.example.com/api/device/logout',
+        method: 'POST',
+        body: JSON.stringify({ sessionId }),
+        token: doEnv.studentToken,
+        sessionId,
+        thumbprint: studentKey.thumbprint,
+        privateKey: studentKey.privateKey,
+      }),
+      sqliteEnv
+    );
+    assert.equal(logoutRes.status, 200);
+
+    const resetRes = await worker.fetch(
+      await makeSignedRequest({
+        url: 'https://engi.example.com/api/admin/devices/reset',
+        method: 'POST',
+        body: JSON.stringify({ email: 'student.a@example.com', reason: 'SQLite reset test' }),
+        token: doEnv.adminToken,
+        sessionId: adminSessionId,
+        thumbprint: adminKey.thumbprint,
+        privateKey: adminKey.privateKey,
+      }),
+      sqliteEnv
+    );
+    assert.equal(resetRes.status, 200);
+    for (const db of dbs) db.close();
+  });
+
   it('keeps premium content out of dist/assets/*.js and keeps /api and .pdf out of dist/sw.js (when built)', () => {
     const distDir = path.resolve(process.cwd(), 'dist');
     const assetsDir = path.join(distDir, 'assets');
@@ -741,11 +1251,29 @@ describe('Single-Device Cryptographic Security Upgrade', () => {
     // Strings that live exclusively in server-delivered protected content modules
     assert.equal(combinedJs.includes('wp4-frm-1'), true); // prompt ID selector string in UI is fine
     assert.equal(combinedJs.includes('rp4-set-1'), false);
-    assert.equal(combinedJs.includes('kb-exam-passing-routes-reports') && combinedJs.includes('Official B2 Threshold Breakdown'), false);
-    assert.equal(combinedJs.includes('VOCABULARY_ENTRIES') && combinedJs.includes('pronunciation'), false);
+    assert.equal(combinedJs.includes('Official B2 Threshold Breakdown'), false);
     assert.equal(combinedJs.includes('ENGI-DEMO-2026'), false);
     assert.equal(combinedJs.includes('ICAP-ECS-TRIAL'), false);
     assert.equal(combinedJs.includes('ADMIN_API_SECRET'), false);
+    assert.equal(combinedJs.includes('ADMIN_BOOTSTRAP_SECRET'), false);
+
+    // Check actual protected dataset values are NEVER bundled in browser JS
+    const bundle = getProtectedCourseBundle();
+    const leakedVocab = bundle.vocabulary.filter(
+      (v) => typeof v.definition === 'string' && v.definition.length > 25 && combinedJs.includes(v.definition)
+    );
+    const leakedLessons = bundle.lessons.filter(
+      (l) =>
+        typeof l.objectives?.[0] === 'string' &&
+        l.objectives[0].length > 25 &&
+        combinedJs.includes(l.objectives[0])
+    );
+    const leakedKb = bundle.knowledgeBaseArticles.filter(
+      (k) => typeof k.summary === 'string' && k.summary.length > 25 && combinedJs.includes(k.summary)
+    );
+    assert.equal(leakedVocab.length, 0, 'Protected vocabulary definitions leaked into dist/assets/*.js');
+    assert.equal(leakedLessons.length, 0, 'Protected lesson objectives leaked into dist/assets/*.js');
+    assert.equal(leakedKb.length, 0, 'Protected KB summaries leaked into dist/assets/*.js');
 
     const swPath = path.join(distDir, 'sw.js');
     if (fs.existsSync(swPath)) {

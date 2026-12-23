@@ -126,21 +126,19 @@ export async function deleteStoredDeviceKey(uid: string): Promise<void> {
 }
 
 /**
- * Generates a fresh non-extractable ECDSA P-256 device key pair and stores it in IndexedDB.
- * Reuses existing local key unless `forceRegenerate` is explicitly requested (e.g., after an admin reset).
+ * Retrieves the existing non-extractable ECDSA P-256 device key for this UID,
+ * or generates and stores one ONLY if no key currently exists.
+ * Never overwrites an existing local key on failed or retried enrollment.
  */
-export async function ensureDeviceKeyPair(
-  uid: string,
-  options: { forceRegenerate?: boolean } = {}
-): Promise<StoredDeviceKeyRecord> {
+export async function getOrCreateCandidateKey(uid: string): Promise<StoredDeviceKeyRecord> {
   if (!isDeviceCryptoSupported()) {
     throw new Error(
       'Your browser does not support Web Crypto and IndexedDB. Please use an up-to-date Chrome, Edge, Safari, or Firefox browser.'
     );
   }
-  if (!options.forceRegenerate) {
-    const existing = await getStoredDeviceKey(uid);
-    if (existing) return existing;
+  const existing = await getStoredDeviceKey(uid);
+  if (existing) {
+    return existing;
   }
 
   // CRITICAL: extractable = false ensures the private key can NEVER be exported from Web Crypto
@@ -163,6 +161,42 @@ export async function ensureDeviceKeyPair(
     createdAt: new Date().toISOString(),
   };
 
+  await putStoredDeviceKey(record);
+  return record;
+}
+
+/**
+ * Safe wrapper preserving backward compatibility.
+ * Never silently overwrites an existing stored key unless the caller explicitly
+ * passes `allowReplaceAfterServerReset: true` after server confirmation.
+ */
+export async function ensureDeviceKeyPair(
+  uid: string,
+  options: { allowReplaceAfterServerReset?: boolean } = {}
+): Promise<StoredDeviceKeyRecord> {
+  if (!options.allowReplaceAfterServerReset) {
+    return getOrCreateCandidateKey(uid);
+  }
+  if (!isDeviceCryptoSupported()) {
+    throw new Error(
+      'Your browser does not support Web Crypto and IndexedDB. Please use an up-to-date Chrome, Edge, Safari, or Firefox browser.'
+    );
+  }
+  const keyPair = await crypto.subtle.generateKey(
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    false,
+    ['sign', 'verify']
+  );
+  const rawPub = (await crypto.subtle.exportKey('jwk', keyPair.publicKey)) as PublicJwkEC;
+  const publicKeyJwk = sanitizePublicJwk(rawPub);
+  const publicKeyThumbprint = await computePublicKeyThumbprint(publicKeyJwk);
+  const record: StoredDeviceKeyRecord = {
+    uid,
+    privateKey: keyPair.privateKey,
+    publicKeyJwk,
+    publicKeyThumbprint,
+    createdAt: new Date().toISOString(),
+  };
   await putStoredDeviceKey(record);
   return record;
 }
