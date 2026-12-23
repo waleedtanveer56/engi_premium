@@ -28,7 +28,9 @@ export function DeviceRegistrationPage({ onSignedOut }: Props) {
       case 'ENROLLMENT_CODE_REQUIRED':
         return 'Please enter the one-time device activation code provided by your administrator.';
       case 'BOOTSTRAP_SECRET_INVALID':
-        return 'The administrator bootstrap secret was rejected. Check the secret or use an activation code instead.';
+        return 'The administrator bootstrap secret was rejected. Check the secret configured on Cloudflare Workers and try again.';
+      case 'BOOTSTRAP_EXPIRED':
+        return 'Administrator bootstrap authorization has expired or is missing a valid expiry window on the server.';
       case 'BOOTSTRAP_ALREADY_CONSUMED':
         return 'One-time administrator bootstrap was already used. Use a controlled device reset or activation code.';
       case 'REAUTH_REQUIRED':
@@ -45,29 +47,34 @@ export function DeviceRegistrationPage({ onSignedOut }: Props) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting || !cryptoSupported) return;
-    const usingBootstrap = isAdminBootstrapEligible && bootstrapSecret.trim().length > 0;
+    const submittedBootstrap = isAdminBootstrapEligible ? bootstrapSecret.trim() : '';
+    const usingBootstrap = submittedBootstrap.length > 0;
     if (requireCode && !usingBootstrap && !enrollmentCode.trim()) {
       setErrorMsg(
         isAdminBootstrapEligible
-          ? 'Enter either a one-time activation code or your Administrator Bootstrap Secret.'
+          ? 'Enter your Administrator Bootstrap Secret (for initial admin setup) or a one-time activation code.'
           : 'Please enter the one-time device activation code provided by your administrator.'
       );
       return;
     }
     setSubmitting(true);
     setErrorMsg(null);
+    // Clear secret input immediately on submission so it never remains in React state or DOM
+    if (usingBootstrap) {
+      setBootstrapSecret('');
+    }
     try {
       const res = await registerCurrentDevice(
         usingBootstrap ? undefined : enrollmentCode.trim() || undefined,
-        usingBootstrap ? { adminBootstrapSecret: bootstrapSecret.trim() } : undefined
+        usingBootstrap ? { adminBootstrapSecret: submittedBootstrap } : undefined
       );
       if (res.ok) {
         setEnrollmentCode('');
-        setBootstrapSecret('');
       } else {
         setErrorMsg(mapEnrollmentError(res.code, res.message));
       }
     } finally {
+      setBootstrapSecret('');
       setSubmitting(false);
     }
   };
@@ -172,9 +179,15 @@ export function DeviceRegistrationPage({ onSignedOut }: Props) {
                     className="w-full bg-[#18191C] border border-[#303034] rounded-xl pl-10 pr-4 py-2.5 text-sm font-mono text-[#F2EBDD] placeholder-[#A7A29A]/60 focus:outline-none focus:border-[#D6B15A]"
                   />
                 </div>
-                <p className="text-[11px] text-[#A7A29A] leading-relaxed">
-                  Used once to register the first administrator browser device. It is verified strictly on the server and never stored in this browser.
-                </p>
+                {deviceInfo?.adminBootstrapExpired ? (
+                  <p className="text-[11px] text-[#D69B44] leading-relaxed">
+                    The bootstrap window on the server is expired or missing a valid expiry timestamp. Update the server bootstrap window configuration to register the first administrator browser.
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-[#A7A29A] leading-relaxed">
+                    Used once to register the first administrator browser device without an activation code. Verified strictly on the server (max 5 attempts per 15 minutes) and never stored in this browser.
+                  </p>
+                )}
               </div>
             )}
 

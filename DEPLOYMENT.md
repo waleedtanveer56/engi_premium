@@ -72,14 +72,30 @@ Existing student approval records (`approved_email:<email>`, `disabled_email:<em
 
 Each student gets one strongly consistent Durable Object keyed by their immutable Firebase `uid`. Concurrent registration races are serialized atomically so only one device key can bind.
 
-### 4c. Optional Private PDF Bucket (`PRIVATE_RESOURCES_R2`)
+### 4c. Private PDF Storage (`PRIVATE_RESOURCES_R2`) vs Public GitHub Exposure
 
-For strongest isolation, move the 7 PDFs out of `public/assets/aistudio/` into a **private** Cloudflare R2 bucket (no public access / no custom public domain):
+The repository currently includes these **7 PDF files** under `public/assets/aistudio/`:
+
+1. `aptis_general_-_practice_test_answer_key_writing_777f661e.pdf`
+2. `Core-Inventory-Posters-2018-update_65584df3.pdf`
+3. `EAQUALS_British_Council_Core_Curriculum_April2011_f539167e.pdf`
+4. `English-Communication-Skills-Syllabus_22a860e2.pdf`
+5. `faqs_390712b9.pdf`
+6. `practice-test-english-communication-course_c1df6634.pdf`
+7. `pub-british-council-eaquals-core-inventoryv2_0b72774f.pdf`
+
+> **Important Distinction:** Cloudflare Worker route protection blocks unauthenticated HTTP requests to `https://<your-worker-domain>/assets/aistudio/*.pdf` at runtime, **not** direct access to a public GitHub repository. Make the GitHub repository **Private** (Section 2) and, for strongest runtime isolation, move these 7 PDFs out of `public/assets/aistudio/` into a **private** Cloudflare R2 bucket (no public access / no custom public domain):
 
 ```bash
 npx wrangler r2 bucket create engi-private-resources
-# Upload each PDF under the `aistudio/` prefix:
-npx wrangler r2 object put engi-private-resources/aistudio/<filename>.pdf --file public/assets/aistudio/<filename>.pdf
+# Upload each of the 7 PDFs under the `aistudio/` prefix:
+npx wrangler r2 object put engi-private-resources/aistudio/aptis_general_-_practice_test_answer_key_writing_777f661e.pdf --file public/assets/aistudio/aptis_general_-_practice_test_answer_key_writing_777f661e.pdf
+npx wrangler r2 object put engi-private-resources/aistudio/Core-Inventory-Posters-2018-update_65584df3.pdf --file public/assets/aistudio/Core-Inventory-Posters-2018-update_65584df3.pdf
+npx wrangler r2 object put engi-private-resources/aistudio/EAQUALS_British_Council_Core_Curriculum_April2011_f539167e.pdf --file public/assets/aistudio/EAQUALS_British_Council_Core_Curriculum_April2011_f539167e.pdf
+npx wrangler r2 object put engi-private-resources/aistudio/English-Communication-Skills-Syllabus_22a860e2.pdf --file public/assets/aistudio/English-Communication-Skills-Syllabus_22a860e2.pdf
+npx wrangler r2 object put engi-private-resources/aistudio/faqs_390712b9.pdf --file public/assets/aistudio/faqs_390712b9.pdf
+npx wrangler r2 object put engi-private-resources/aistudio/practice-test-english-communication-course_c1df6634.pdf --file public/assets/aistudio/practice-test-english-communication-course_c1df6634.pdf
+npx wrangler r2 object put engi-private-resources/aistudio/pub-british-council-eaquals-core-inventoryv2_0b72774f.pdf --file public/assets/aistudio/pub-british-council-eaquals-core-inventoryv2_0b72774f.pdf
 ```
 
 Uncomment the `r2_buckets` binding in `wrangler.jsonc` pointing `PRIVATE_RESOURCES_R2` to `engi-private-resources`. The Worker automatically serves `aistudio/<key>` from R2 first (falling back to `env.ASSETS` during migration) only after Firebase JWT + KV approval + device proof + session checks succeed, with `Cache-Control: private, no-store`.
@@ -93,21 +109,27 @@ Uncomment the `r2_buckets` binding in `wrangler.jsonc` pointing `PRIVATE_RESOURC
 Set runtime secrets directly in Cloudflare (never commit secrets to Git):
 
 ```bash
-npx wrangler secret put ADMIN_EMAILS            # comma-separated lowercase admin emails
-npx wrangler secret put ADMIN_BOOTSTRAP_SECRET  # one-time secret for registering first admin device
-npx wrangler secret put ENGI_LICENCE_SECRET     # optional commercial licence codes
-npx wrangler secret put YOUTUBE_API_KEY         # optional YouTube Data API v3 key
+npx wrangler secret put ADMIN_EMAILS                # comma-separated lowercase admin emails
+npx wrangler secret put ADMIN_BOOTSTRAP_SECRET      # temporary one-time secret for first admin device
+npx wrangler secret put ADMIN_BOOTSTRAP_EXPIRES_AT  # required future ISO-8601 UTC timestamp (e.g. 2026-12-30T00:00:00Z)
+npx wrangler secret put ENGI_LICENCE_SECRET         # optional commercial licence codes
+npx wrangler secret put YOUTUBE_API_KEY             # optional YouTube Data API v3 key
 ```
 
-### 5a. First Administrator Device Bootstrap & Recovery
+### 5a. First Administrator Device Bootstrap, Expiry & Recovery
 
-All `/api/admin/*` endpoints require a verified **registered admin device** (cryptographic proof + active session) whenever `DEVICE_ENFORCEMENT_MODE` is not `"off"`:
+All `/api/admin/*` endpoints require a verified **registered admin device** (cryptographic proof + active session) whenever `REQUIRE_ADMIN_DEVICE` is `"true"` (default), **even if** student `DEVICE_ENFORCEMENT_MODE` is `"observe"` or `"off"`. All `/api/admin/allowlist` writes (single or bulk `POST` approvals and `DELETE` revocations) and sensitive device mutations also require fresh sign-in (`auth_time` within 15 minutes).
 
-1. Set `ADMIN_BOOTSTRAP_SECRET` to a high-entropy random string via `npx wrangler secret put ADMIN_BOOTSTRAP_SECRET`.
-2. Sign in with an email explicitly listed in `ADMIN_EMAILS` (with fresh login within 15 minutes).
-3. On **Register Your Primary Browser**, enter the `ADMIN_BOOTSTRAP_SECRET` once to register your first administrator browser device.
-4. The secret is strictly verified server-side, rate-limited, and marked consumed in `StudentDeviceDO` so it cannot be reused until a controlled reset occurs. Rotate or delete `ADMIN_BOOTSTRAP_SECRET` after initial bootstrap if you want extra defense in depth.
-5. **Admin Lockout Recovery:** If you lose your registered admin browser key, temporarily set `ADMIN_BOOTSTRAP_SECRET` again only after resetting your own admin `StudentDeviceDO` record (or temporarily flip `DEVICE_ENFORCEMENT_MODE="off"`, perform recovery, then re-enable `"observe"`/`"enforce"`).
+1. Set **both** `ADMIN_BOOTSTRAP_SECRET` (high-entropy random string) and `ADMIN_BOOTSTRAP_EXPIRES_AT` (short future ISO-8601 timestamp or epoch milliseconds) via `npx wrangler secret put`. If `ADMIN_BOOTSTRAP_SECRET` is set without a valid unexpired `ADMIN_BOOTSTRAP_EXPIRES_AT`, bootstrap fails closed with `403 BOOTSTRAP_EXPIRED`.
+2. Sign in with an already-verified email listed in `ADMIN_EMAILS` (with fresh login within 15 minutes). No extra email verification step is sent or required when `email_verified` is already `true` in Firebase Auth.
+3. On **Register Your Primary Browser**, enter `ADMIN_BOOTSTRAP_SECRET` once to register your first administrator browser device.
+4. Attempts are counted atomically inside `StudentDeviceDO` **before** comparing the secret (maximum **5 attempts per 15 minutes**, concurrent-safe). Secrets are never logged or stored.
+5. Once bootstrapped, `StudentDeviceDO` marks the bootstrap consumed so it cannot be reused. **Rotate or delete** both `ADMIN_BOOTSTRAP_SECRET` and `ADMIN_BOOTSTRAP_EXPIRES_AT` after initial setup for defense in depth.
+6. **Admin Lockout Recovery:** Turning student `DEVICE_ENFORCEMENT_MODE="off"` does **not** weaken admin device enforcement while `REQUIRE_ADMIN_DEVICE="true"`. To recover a lost admin browser key:
+   - Delete or reset only the affected admin account's `StudentDeviceDO` record using Cloudflare tooling, or temporarily set `REQUIRE_ADMIN_DEVICE="false"` during an active maintenance window,
+   - Set a fresh `ADMIN_BOOTSTRAP_SECRET` and short `ADMIN_BOOTSTRAP_EXPIRES_AT`,
+   - Re-register the new admin browser immediately,
+   - Restore `REQUIRE_ADMIN_DEVICE="true"` and delete `ADMIN_BOOTSTRAP_SECRET` / `ADMIN_BOOTSTRAP_EXPIRES_AT`.
 
 ---
 
@@ -117,10 +139,11 @@ Control enforcement via `wrangler.jsonc` `vars` (or Cloudflare Dashboard environ
 
 | Variable | Values | Purpose |
 | --- | --- | --- |
-| `DEVICE_ENFORCEMENT_MODE` | `off` \| `observe` \| `enforce` | Default `observe` (when unset). Invalid values **fail closed** with HTTP `503`. |
+| `DEVICE_ENFORCEMENT_MODE` | `off` \| `observe` \| `enforce` | Student device enforcement mode (default `observe`). Does **not** disable admin device checks. Invalid values **fail closed** with HTTP `503`. |
 | `REQUIRE_ENROLLMENT_CODE` | `"true"` \| `"false"` | Default `"true"` in `enforce`, `"false"` in `observe`. Invalid values **fail closed** with HTTP `503`. |
+| `REQUIRE_ADMIN_DEVICE` | `"true"` \| `"false"` | Default `"true"`. Independent of `DEVICE_ENFORCEMENT_MODE` so student `off`/`observe` never weakens `/api/admin/*`. Invalid values **fail closed** with HTTP `503`. |
 
-> **Fail-Closed Safety:** Typos or unsupported values in `DEVICE_ENFORCEMENT_MODE` or `REQUIRE_ENROLLMENT_CODE`, or missing `STUDENT_DEVICE_DO` when `DEVICE_ENFORCEMENT_MODE="enforce"`, never downgrade security silently. `/api/health` returns `503` with `configValid: false`, and protected endpoints reject requests with `503 SERVER_MISCONFIGURED`.
+> **Fail-Closed Safety:** Typos or unsupported values in `DEVICE_ENFORCEMENT_MODE`, `REQUIRE_ENROLLMENT_CODE`, or `REQUIRE_ADMIN_DEVICE`, or missing `STUDENT_DEVICE_DO` when `DEVICE_ENFORCEMENT_MODE="enforce"` or `REQUIRE_ADMIN_DEVICE="true"`, never downgrade security silently. `/api/health` returns `503` with `configValid: false`, and protected endpoints reject requests with `503 SERVER_MISCONFIGURED`.
 
 ### Recommended Rollout Order
 
@@ -155,7 +178,7 @@ If an outage or browser compatibility issue prevents legitimate students from si
 
 1. Set `DEVICE_ENFORCEMENT_MODE = "off"` in Cloudflare Dashboard → Worker → Settings → Variables (or `wrangler.jsonc` + `npx wrangler deploy`).
 2. **Do not delete** `APPROVED_STUDENTS_KV` or `StudentDeviceDO` data — all registrations, audit logs, and approvals remain intact.
-3. Firebase JWT verification, email verification, KV approval checks, and admin RBAC remain fully enforced even when `DEVICE_ENFORCEMENT_MODE = "off"`.
+3. Firebase JWT verification, email verification, KV approval checks, admin RBAC, and **admin device enforcement** (while `REQUIRE_ADMIN_DEVICE = "true"`) remain fully enforced even when `DEVICE_ENFORCEMENT_MODE = "off"`.
 
 ---
 
@@ -172,10 +195,10 @@ npx wrangler deploy
 
 ### Post-Deploy Verification Checklist
 
-1. `GET /api/health` returns `200` JSON with `"ok": true`.
+1. `GET /api/health` returns `200` JSON with `"ok": true` and `"requireAdminDevice": true`.
 2. `GET /api/course/bundle` returns `401` (`TOKEN_MISSING`) without credentials.
 3. `GET /api/course/lessons` returns `401` (`TOKEN_MISSING`) without credentials.
 4. `GET /api/admin/allowlist` returns `401` (`TOKEN_MISSING`) even if a forged `x-admin-secret` header is sent.
-5. `GET /assets/aistudio/faqs_390712b9.pdf` returns `401` (`TOKEN_MISSING`) without credentials.
-6. Confirm built `dist/assets/*.js` bundles contain no premium lesson/mock/vocabulary content arrays and `dist/sw.js` does not precache `/api/` or `.pdf` files.
-7. Confirm Cloudflare Worker Observability/Logs are enabled for `device_proof`, `DEVICE_MISMATCH`, `PROOF_REPLAYED`, and `admin/devices/*` events.
+5. `GET /assets/aistudio/faqs_390712b9.pdf` (and the other 6 PDFs) returns `401` (`TOKEN_MISSING`) without credentials.
+6. Confirm built `dist/assets/*.js` bundles contain no premium lesson/mock/vocabulary content arrays and no bootstrap secrets/timestamps, and `dist/sw.js` does not precache `/api/` or `.pdf` files.
+7. Confirm Cloudflare Worker Observability/Logs are enabled for `device_proof`, `DEVICE_MISMATCH`, `PROOF_REPLAYED`, `admin_bootstrap_*`, and `admin/devices/*` events.

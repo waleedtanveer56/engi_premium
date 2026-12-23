@@ -58,6 +58,8 @@ export interface WorkerApiEnv {
   FIREBASE_PROJECT_ID?: string;
   ADMIN_EMAILS?: string;
   ADMIN_BOOTSTRAP_SECRET?: string;
+  ADMIN_BOOTSTRAP_EXPIRES_AT?: string;
+  REQUIRE_ADMIN_DEVICE?: string;
   DEVICE_ENFORCEMENT_MODE?: string;
   REQUIRE_ENROLLMENT_CODE?: string;
   APPROVED_STUDENTS_KV?: KVNamespaceLike;
@@ -167,6 +169,7 @@ export const PRIVATE_RESOURCE_CATALOG = [
 export interface DeviceEnforcementConfigStatus {
   mode: DeviceEnforcementMode;
   requireEnrollmentCode: boolean;
+  requireAdminDevice: boolean;
   valid: boolean;
   error?: string;
 }
@@ -184,6 +187,7 @@ export function inspectDeviceEnforcementConfig(env: WorkerApiEnv): DeviceEnforce
     return {
       mode: 'enforce',
       requireEnrollmentCode: true,
+      requireAdminDevice: true,
       valid: false,
       error: `Invalid DEVICE_ENFORCEMENT_MODE value "${rawMode}". Expected "off", "observe", or "enforce".`,
     };
@@ -201,21 +205,42 @@ export function inspectDeviceEnforcementConfig(env: WorkerApiEnv): DeviceEnforce
     return {
       mode,
       requireEnrollmentCode: true,
+      requireAdminDevice: true,
       valid: false,
       error: `Invalid REQUIRE_ENROLLMENT_CODE value "${rawRequire}". Expected "true", "false", "1", or "0".`,
     };
   }
 
-  if (mode === 'enforce' && !env.STUDENT_DEVICE_DO) {
+  const rawAdminReq = (env.REQUIRE_ADMIN_DEVICE ?? '').trim().toLowerCase();
+  let requireAdminDevice = true;
+  if (rawAdminReq === '' || rawAdminReq === 'true' || rawAdminReq === '1') {
+    requireAdminDevice = true;
+  } else if (rawAdminReq === 'false' || rawAdminReq === '0') {
+    requireAdminDevice = false;
+  } else {
     return {
       mode,
       requireEnrollmentCode,
+      requireAdminDevice: true,
       valid: false,
-      error: 'DEVICE_ENFORCEMENT_MODE is "enforce" but STUDENT_DEVICE_DO binding is missing.',
+      error: `Invalid REQUIRE_ADMIN_DEVICE value "${rawAdminReq}". Expected "true", "false", "1", or "0".`,
     };
   }
 
-  return { mode, requireEnrollmentCode, valid: true };
+  if ((mode === 'enforce' || requireAdminDevice) && !env.STUDENT_DEVICE_DO) {
+    return {
+      mode,
+      requireEnrollmentCode,
+      requireAdminDevice,
+      valid: false,
+      error:
+        mode === 'enforce'
+          ? 'DEVICE_ENFORCEMENT_MODE is "enforce" but STUDENT_DEVICE_DO binding is missing.'
+          : 'REQUIRE_ADMIN_DEVICE is enabled but STUDENT_DEVICE_DO binding is missing.',
+    };
+  }
+
+  return { mode, requireEnrollmentCode, requireAdminDevice, valid: true };
 }
 
 export function resolveDeviceEnforcementMode(env: WorkerApiEnv): DeviceEnforcementMode {
@@ -224,6 +249,33 @@ export function resolveDeviceEnforcementMode(env: WorkerApiEnv): DeviceEnforceme
 
 export function resolveRequireEnrollmentCode(env: WorkerApiEnv): boolean {
   return inspectDeviceEnforcementConfig(env).requireEnrollmentCode;
+}
+
+interface AdminBootstrapConfigStatus {
+  enabled: boolean;
+  expired: boolean;
+  configured: boolean;
+}
+
+function inspectAdminBootstrapConfig(env: WorkerApiEnv, nowMs = Date.now()): AdminBootstrapConfigStatus {
+  const secret = (env.ADMIN_BOOTSTRAP_SECRET || '').trim();
+  if (!secret) {
+    return { enabled: false, expired: false, configured: false };
+  }
+  const rawExpiry = (env.ADMIN_BOOTSTRAP_EXPIRES_AT || '').trim();
+  if (!rawExpiry) {
+    return { enabled: false, expired: true, configured: true };
+  }
+  const numeric = Number(rawExpiry);
+  const expiresMs =
+    Number.isFinite(numeric) && /^\d+$/.test(rawExpiry) ? numeric : Date.parse(rawExpiry);
+  if (!Number.isFinite(expiresMs) || expiresMs <= 0) {
+    return { enabled: false, expired: true, configured: true };
+  }
+  if (nowMs > expiresMs) {
+    return { enabled: false, expired: true, configured: true };
+  }
+  return { enabled: true, expired: false, configured: true };
 }
 
 function misconfiguredResponse(error: string): Response {
@@ -631,7 +683,8 @@ export async function authenticateApprovedRequest(
  */
 export async function authenticateDeviceRequest(
   request: Request,
-  env: WorkerApiEnv
+  env: WorkerApiEnv,
+  options: { forceEnforceDevice?: boolean } = {}
 ): Promise<{ ok: true; context: DeviceVerifiedContext } | { ok: false; response: Response }> {
   const cfg = inspectDeviceEnforcementConfig(env);
   if (!cfg.valid) {
@@ -642,7 +695,8 @@ export async function authenticateDeviceRequest(
   if (!auth.ok) return auth;
 
   const mode = cfg.mode;
-  if (mode === 'off') {
+  const effectiveMode: DeviceEnforcementMode = options.forceEnforceDevice ? 'enforce' : mode;
+  if (effectiveMode === 'off') {
     return {
       ok: true,
       context: {
@@ -655,7 +709,7 @@ export async function authenticateDeviceRequest(
   }
 
   if (!env.STUDENT_DEVICE_DO) {
-    if (mode === 'enforce') {
+    if (effectiveMode === 'enforce') {
       return { ok: false, response: deviceServiceUnavailableResponse() };
     }
     return {
@@ -671,7 +725,7 @@ export async function authenticateDeviceRequest(
 
   const proof = extractProofHeaders(request.headers);
 
-  // In observe mode, check status first so unregistered existing students keep studying
+  // In observe mode (when not forced), check status first so unregistered existing students keep studying
   if (!proof) {
     const statusRes = await callDeviceDO<{ ok: boolean; summary?: PublicDeviceSummary; code?: string; error?: string }>(
       env,
@@ -690,7 +744,7 @@ export async function authenticateDeviceRequest(
 
     const summary = statusRes.data.summary;
     if (!summary.hasRegisteredDevice) {
-      if (mode === 'observe') {
+      if (effectiveMode === 'observe') {
         return {
           ok: true,
           context: {
@@ -707,7 +761,9 @@ export async function authenticateDeviceRequest(
           {
             ok: false,
             code: 'DEVICE_NOT_REGISTERED',
-            error: 'Please register this browser to access Engi Premium.',
+            error: options.forceEnforceDevice
+              ? 'Administrators must register their primary browser device before accessing admin controls.'
+              : 'Please register this browser to access Engi Premium.',
             summary,
           },
           403
@@ -796,7 +852,11 @@ async function authenticateAdminRequest(
     return { ok: false, response: misconfiguredResponse(cfg.error || '') };
   }
 
-  const deviceAuth = await authenticateDeviceRequest(request, env);
+  // Admin device verification is governed independently by REQUIRE_ADMIN_DEVICE (defaults to true).
+  // Student rollout modes ("observe" or "off") NEVER weaken administrator device protection.
+  const deviceAuth = await authenticateDeviceRequest(request, env, {
+    forceEnforceDevice: cfg.requireAdminDevice,
+  });
   if (!deviceAuth.ok) {
     return deviceAuth;
   }
@@ -815,9 +875,7 @@ async function authenticateAdminRequest(
     };
   }
 
-  // Admin endpoints MUST ALWAYS verify a registered admin device & active session whenever mode !== 'off'
-  // (even in 'observe' mode, an unregistered admin device cannot call /api/admin/*).
-  if (cfg.mode !== 'off') {
+  if (cfg.requireAdminDevice) {
     if (!env.STUDENT_DEVICE_DO) {
       return { ok: false, response: deviceServiceUnavailableResponse() };
     }
@@ -921,6 +979,8 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
         r2Configured: Boolean(env.PRIVATE_RESOURCES_R2),
         deviceEnforcementMode: cfg.mode,
         requireEnrollmentCode: cfg.requireEnrollmentCode,
+        requireAdminDevice: cfg.requireAdminDevice,
+        adminBootstrapEnabled: inspectAdminBootstrapConfig(env).enabled,
         environment: env.NODE_ENV || 'production',
         youtubeSyncConfigured: Boolean(ytKey && ytKey !== 'MY_YOUTUBE_API_KEY'),
         licenceVerificationConfigured: licenceCodes.length > 0,
@@ -944,9 +1004,11 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
 
     const enforcementMode = cfg.mode;
     const requireEnrollmentCode = cfg.requireEnrollmentCode;
+    const requireAdminDevice = cfg.requireAdminDevice;
+    const shouldCheckDevice = enforcementMode !== 'off' || (requireAdminDevice && auth.context.isAdmin);
     let deviceSummary: PublicDeviceSummary | null = null;
 
-    if (env.STUDENT_DEVICE_DO && enforcementMode !== 'off') {
+    if (env.STUDENT_DEVICE_DO && shouldCheckDevice) {
       const statusRes = await callDeviceDO<{ ok: boolean; summary?: PublicDeviceSummary; error?: string }>(
         env,
         auth.context.uid,
@@ -964,7 +1026,7 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
     // Atomically promote any pre-login KV pending enrollment code into DO when possible
     const kv = env.APPROVED_STUDENTS_KV!;
     const pendingPreUidCode = await readPendingPreUidCode(kv, auth.context.email);
-    if (pendingPreUidCode && env.STUDENT_DEVICE_DO && enforcementMode !== 'off') {
+    if (pendingPreUidCode && env.STUDENT_DEVICE_DO && shouldCheckDevice) {
       const syncRes = await callDeviceDO<{
         ok: boolean;
         synced?: boolean;
@@ -989,7 +1051,7 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
     // If a client sends device proof headers on /api/auth/session, verify them so mid-session checks catch revoked/replaced sessions!
     let proofVerified = false;
     const proof = extractProofHeaders(request.headers);
-    if (proof && env.STUDENT_DEVICE_DO && enforcementMode !== 'off' && deviceSummary?.hasRegisteredDevice) {
+    if (proof && env.STUDENT_DEVICE_DO && shouldCheckDevice && deviceSummary?.hasRegisteredDevice) {
       const pathAndQuery = `${url.pathname}${url.search}`;
       const hashResult = await computeRequestBodyHash(request);
       if (!hashResult.ok) {
@@ -1031,6 +1093,7 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
         (pendingPreUidCode && pendingPreUidCode.expiresAtMs > Date.now() && !env.STUDENT_DEVICE_DO)
     );
     const adminAllowlistSet = parseAdminEmailSet(env);
+    const bootstrapCfg = inspectAdminBootstrapConfig(env);
     const isAdminBootstrapEligible = Boolean(
       auth.context.isAdmin &&
         adminAllowlistSet.has(auth.context.email) &&
@@ -1044,8 +1107,11 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
       approved: true,
       isAdmin: auth.context.isAdmin,
       isAdminBootstrapEligible,
+      adminBootstrapEnabled: isAdminBootstrapEligible ? bootstrapCfg.enabled : false,
+      adminBootstrapExpired: isAdminBootstrapEligible ? bootstrapCfg.expired : false,
       enforcementMode,
       requireEnrollmentCode,
+      requireAdminDevice,
       hasPendingEnrollmentCode,
       deviceProofVerified: proofVerified,
       device: deviceSummary,
@@ -1065,15 +1131,21 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
       return misconfiguredResponse(cfg.error || '');
     }
 
-    // 3a. Logout MUST verify full registered device proof + active session (when enforcement mode != 'off')
+    // 3a. Logout MUST verify full registered device proof + active session (when enforcement mode != 'off' OR admin device protection is active)
     if (pathname === '/api/device/logout' && method === 'POST') {
+      let forceAdminDeviceCheck = false;
       if (cfg.mode === 'off') {
         const authOff = await authenticateApprovedRequest(request, env);
         if (!authOff.ok) return authOff.response;
-        return jsonResponse({ ok: true });
+        if (!authOff.context.isAdmin || !cfg.requireAdminDevice) {
+          return jsonResponse({ ok: true });
+        }
+        forceAdminDeviceCheck = true;
       }
 
-      const deviceAuth = await authenticateDeviceRequest(request, env);
+      const deviceAuth = await authenticateDeviceRequest(request, env, {
+        forceEnforceDevice: forceAdminDeviceCheck,
+      });
       if (!deviceAuth.ok) return deviceAuth.response;
 
       if (!env.STUDENT_DEVICE_DO) {
@@ -1182,6 +1254,7 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
           ? parsed.data.adminBootstrapSecret.trim()
           : '';
       let bootstrapAuthorized = false;
+      let bootstrapAttemptCounted = false;
       if (rawBootstrapSecret) {
         const adminAllowlistSet = parseAdminEmailSet(env);
         if (!auth.context.isAdmin || !adminAllowlistSet.has(auth.context.email)) {
@@ -1195,6 +1268,9 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
           );
         }
         const nowSeconds = env.tokenVerifierOptions?.nowSeconds ?? Math.floor(Date.now() / 1000);
+        const nowMs = env.tokenVerifierOptions?.nowSeconds
+          ? env.tokenVerifierOptions.nowSeconds * 1000
+          : Date.now();
         const authTime =
           typeof auth.context.claims.auth_time === 'number' ? auth.context.claims.auth_time : 0;
         if (!authTime || nowSeconds - authTime > ADMIN_REAUTH_MAX_AGE_SECONDS) {
@@ -1208,13 +1284,67 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
             403
           );
         }
-        const configuredSecret = (env.ADMIN_BOOTSTRAP_SECRET || '').trim();
-        if (!configuredSecret || !timingSafeEqualString(rawBootstrapSecret, configuredSecret)) {
+
+        // Count attempt persistently inside the serialized Durable Object BEFORE comparing the secret
+        // so concurrent or wrong-secret guesses cannot bypass the 5-per-15-minute lockout.
+        const attemptRes = await callDeviceDO<{
+          ok: boolean;
+          code?: string;
+          error?: string;
+          registeredDeviceLabel?: string | null;
+          lastActiveAt?: string | null;
+        }>(env, auth.context.uid, '/admin/consume-bootstrap-attempt', {
+          email: auth.context.email,
+        });
+        if (!attemptRes.ok) {
+          return deviceServiceUnavailableResponse(attemptRes.error);
+        }
+        if (!attemptRes.data.ok) {
+          return jsonResponse(attemptRes.data, attemptRes.status);
+        }
+        bootstrapAttemptCounted = true;
+
+        // Enforce explicit bootstrap expiry so secrets cannot remain valid indefinitely
+        const bootstrapCfg = inspectAdminBootstrapConfig(env, nowMs);
+        if (!bootstrapCfg.configured) {
           return jsonResponse(
             {
               ok: false,
               code: 'BOOTSTRAP_SECRET_INVALID',
-              error: 'Administrator bootstrap secret is invalid or not enabled.',
+              error: 'Administrator bootstrap secret is not enabled on this server.',
+            },
+            403
+          );
+        }
+        if (bootstrapCfg.expired) {
+          await callDeviceDO(env, auth.context.uid, '/admin/log-event', {
+            email: auth.context.email,
+            eventType: 'admin_bootstrap_expired',
+            detail: 'Rejected administrator bootstrap attempt because bootstrap window is expired or missing expiry.',
+          });
+          return jsonResponse(
+            {
+              ok: false,
+              code: 'BOOTSTRAP_EXPIRED',
+              error:
+                'Administrator bootstrap authorization has expired or is missing an expiry timestamp (ADMIN_BOOTSTRAP_EXPIRES_AT).',
+            },
+            403
+          );
+        }
+
+        const configuredSecret = (env.ADMIN_BOOTSTRAP_SECRET || '').trim();
+        if (!configuredSecret || !timingSafeEqualString(rawBootstrapSecret, configuredSecret)) {
+          await callDeviceDO(env, auth.context.uid, '/admin/log-event', {
+            email: auth.context.email,
+            eventType: 'admin_bootstrap_failed',
+            detail: 'Rejected administrator bootstrap attempt with invalid secret.',
+          });
+          return jsonResponse(
+            {
+              ok: false,
+              code: 'BOOTSTRAP_SECRET_INVALID',
+              error: 'Administrator bootstrap secret is invalid.',
             },
             403
           );
@@ -1238,6 +1368,7 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
         enrollmentCode: parsed.data.enrollmentCode,
         requireEnrollmentCode: cfg.requireEnrollmentCode,
         bootstrapAuthorized,
+        bootstrapAttemptCounted,
         externalPendingCodeHash: pendingPreUidCode?.codeHash ?? null,
         externalPendingCodeSalt: pendingPreUidCode?.codeSalt ?? null,
         externalPendingCodeExpiresAt: pendingPreUidCode?.expiresAtMs ?? null,
@@ -1278,8 +1409,10 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
 
   // 4. Administrator Allowlist & Device Management Endpoints (strictly Firebase-verified RBAC)
   if (pathname === '/api/admin/allowlist') {
+    // ALL allowlist mutations (adding new students, bulk approval, restoring revoked, revoking, purging)
+    // require recent Firebase authentication (within 15 minutes).
     const adminAuth = await authenticateAdminRequest(request, env, {
-      requireRecentAuth: method === 'DELETE',
+      requireRecentAuth: method === 'POST' || method === 'DELETE',
     });
     if (!adminAuth.ok) {
       return adminAuth.response;
@@ -1365,32 +1498,10 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
           : undefined;
 
       const updatedRecords: ApprovedEmailRecord[] = [];
-      let restoringRevoked = false;
       const existingMap = new Map<string, ApprovedEmailRecord | null>();
       for (const email of normalizedUnique) {
         const existing = await readApprovalRecord(kv, email);
         existingMap.set(email, existing);
-        if (existing?.status === 'revoked') {
-          restoringRevoked = true;
-        }
-      }
-      if (restoringRevoked) {
-        const nowSeconds = env.tokenVerifierOptions?.nowSeconds ?? Math.floor(Date.now() / 1000);
-        const authTime =
-          typeof adminAuth.context.claims.auth_time === 'number'
-            ? adminAuth.context.claims.auth_time
-            : 0;
-        if (!authTime || nowSeconds - authTime > ADMIN_REAUTH_MAX_AGE_SECONDS) {
-          return jsonResponse(
-            {
-              ok: false,
-              code: 'REAUTH_REQUIRED',
-              error:
-                'For your security, please re-confirm your administrator password before restoring revoked access.',
-            },
-            403
-          );
-        }
       }
 
       for (const email of normalizedUnique) {
@@ -1614,10 +1725,12 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
     }
 
     rows.sort((a, b) => a.email.localeCompare(b.email));
+    const devicesCfg = inspectDeviceEnforcementConfig(env);
     return jsonResponse({
       ok: true,
-      enforcementMode: resolveDeviceEnforcementMode(env),
-      requireEnrollmentCode: resolveRequireEnrollmentCode(env),
+      enforcementMode: devicesCfg.mode,
+      requireEnrollmentCode: devicesCfg.requireEnrollmentCode,
+      requireAdminDevice: devicesCfg.requireAdminDevice,
       total: rows.length,
       entries: rows,
     });

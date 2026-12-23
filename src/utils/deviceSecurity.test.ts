@@ -197,6 +197,8 @@ async function setupEnv(mode: 'off' | 'observe' | 'enforce' = 'enforce', require
     STUDENT_DEVICE_DO: doNamespace,
     ADMIN_EMAILS: 'admin@example.com',
     ADMIN_BOOTSTRAP_SECRET: 'test-bootstrap-secret-999',
+    ADMIN_BOOTSTRAP_EXPIRES_AT: new Date(Date.now() + 24 * 3600_000).toISOString(),
+    REQUIRE_ADMIN_DEVICE: 'true',
     DEVICE_ENFORCEMENT_MODE: mode,
     REQUIRE_ENROLLMENT_CODE: requireCode ? 'true' : 'false',
     ASSETS: createWorkerAssetsMock(),
@@ -1256,6 +1258,8 @@ describe('Single-Device Cryptographic Security Upgrade', () => {
     assert.equal(combinedJs.includes('ICAP-ECS-TRIAL'), false);
     assert.equal(combinedJs.includes('ADMIN_API_SECRET'), false);
     assert.equal(combinedJs.includes('ADMIN_BOOTSTRAP_SECRET'), false);
+    assert.equal(combinedJs.includes('ADMIN_BOOTSTRAP_EXPIRES_AT'), false);
+    assert.equal(combinedJs.includes('test-bootstrap-secret-999'), false);
 
     // Check actual protected dataset values are NEVER bundled in browser JS
     const bundle = getProtectedCourseBundle();
@@ -1281,5 +1285,303 @@ describe('Single-Device Cryptographic Security Upgrade', () => {
       assert.equal(swContent.includes('.pdf'), false);
       assert.equal(swContent.includes('assets/aistudio'), false);
     }
+  });
+
+  it('enforces REQUIRE_ADMIN_DEVICE=true independently when student DEVICE_ENFORCEMENT_MODE is off or observe, and fails closed on invalid value', async () => {
+    for (const studentMode of ['off', 'observe'] as const) {
+      const { env, studentToken, adminToken } = await setupEnv(studentMode, true);
+
+      // Health explicitly reports requireAdminDevice: true
+      const healthRes = await worker.fetch(new Request('https://engi.example.com/api/health'), env);
+      assert.equal(healthRes.status, 200);
+      const healthData = (await healthRes.json()) as {
+        requireAdminDevice: boolean;
+        deviceEnforcementMode: string;
+        adminBootstrapEnabled: boolean;
+      };
+      assert.equal(healthData.requireAdminDevice, true);
+      assert.equal(healthData.deviceEnforcementMode, studentMode);
+      assert.equal(healthData.adminBootstrapEnabled, true);
+
+      // Students continue studying without disruption in off/observe mode
+      const studentRes = await worker.fetch(
+        new Request('https://engi.example.com/api/course/bundle', {
+          headers: { authorization: `Bearer ${studentToken}` },
+        }),
+        env
+      );
+      assert.equal(studentRes.status, 200);
+
+      // Unregistered admin MUST still be blocked on /api/admin/* even when student mode is "off" or "observe"
+      const adminBlocked = await worker.fetch(
+        new Request('https://engi.example.com/api/admin/devices', {
+          headers: { authorization: `Bearer ${adminToken}` },
+        }),
+        env
+      );
+      assert.equal(adminBlocked.status, 403);
+      assert.equal(((await adminBlocked.json()) as { code: string }).code, 'DEVICE_NOT_REGISTERED');
+
+      // Admin session check reports deviceRegistered=false and requires registration
+      const adminSession = await worker.fetch(
+        new Request('https://engi.example.com/api/auth/session', {
+          headers: { authorization: `Bearer ${adminToken}` },
+        }),
+        env
+      );
+      assert.equal(adminSession.status, 200);
+      const adminSessionData = (await adminSession.json()) as {
+        requireAdminDevice: boolean;
+        device: { hasRegisteredDevice: boolean } | null;
+      };
+      assert.equal(adminSessionData.requireAdminDevice, true);
+      assert.equal(adminSessionData.device?.hasRegisteredDevice, false);
+
+      // Bootstrap admin device and verify unsigned logout for admin is rejected even in student mode "off"
+      const { adminKey, adminSessionId } = await bootstrapAdminDevice(env, adminToken);
+      const unsignedAdminLogout = await worker.fetch(
+        new Request('https://engi.example.com/api/device/logout', {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${adminToken}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ sessionId: adminSessionId }),
+        }),
+        env
+      );
+      assert.equal(unsignedAdminLogout.status, 401);
+
+      // Signed admin logout succeeds
+      const signedAdminLogout = await worker.fetch(
+        await makeSignedRequest({
+          url: 'https://engi.example.com/api/device/logout',
+          method: 'POST',
+          body: JSON.stringify({ sessionId: adminSessionId }),
+          token: adminToken,
+          sessionId: adminSessionId,
+          thumbprint: adminKey.thumbprint,
+          privateKey: adminKey.privateKey,
+        }),
+        env
+      );
+      assert.equal(signedAdminLogout.status, 200);
+    }
+
+    // Invalid REQUIRE_ADMIN_DEVICE fails closed (503)
+    const { env: invalidEnv } = await setupEnv('observe', true);
+    const badAdminFlag = await worker.fetch(new Request('https://engi.example.com/api/health'), {
+      ...invalidEnv,
+      REQUIRE_ADMIN_DEVICE: 'sometimes',
+    });
+    assert.equal(badAdminFlag.status, 503);
+    assert.equal(((await badAdminFlag.json()) as { configValid: boolean }).configValid, false);
+
+    // Missing STUDENT_DEVICE_DO while REQUIRE_ADMIN_DEVICE=true fails closed even in student mode "off"
+    const { env: noDoEnv } = await setupEnv('off', false);
+    const noDoHealth = await worker.fetch(new Request('https://engi.example.com/api/health'), {
+      ...noDoEnv,
+      STUDENT_DEVICE_DO: undefined,
+    });
+    assert.equal(noDoHealth.status, 503);
+    assert.equal(((await noDoHealth.json()) as { configValid: boolean }).configValid, false);
+  });
+
+  it('requires recent auth (<=15m) on ALL POST /api/admin/allowlist writes (single and bulk)', async () => {
+    const { env, adminToken, staleAdminToken } = await setupEnv('enforce', true);
+    const { adminKey, adminSessionId } = await bootstrapAdminDevice(env, adminToken);
+
+    // Single new student POST with stale auth MUST fail with 403 REAUTH_REQUIRED
+    const staleSingle = await worker.fetch(
+      await makeSignedRequest({
+        url: 'https://engi.example.com/api/admin/allowlist',
+        method: 'POST',
+        body: JSON.stringify({ email: 'brandnew.single@example.com', fullName: 'Single New' }),
+        token: staleAdminToken,
+        sessionId: adminSessionId,
+        thumbprint: adminKey.thumbprint,
+        privateKey: adminKey.privateKey,
+      }),
+      env
+    );
+    assert.equal(staleSingle.status, 403);
+    assert.equal(((await staleSingle.json()) as { code: string }).code, 'REAUTH_REQUIRED');
+
+    // Bulk POST with stale auth MUST fail with 403 REAUTH_REQUIRED
+    const staleBulk = await worker.fetch(
+      await makeSignedRequest({
+        url: 'https://engi.example.com/api/admin/allowlist',
+        method: 'POST',
+        body: JSON.stringify({
+          emails: ['bulk.one@example.com', 'bulk.two@example.com'],
+        }),
+        token: staleAdminToken,
+        sessionId: adminSessionId,
+        thumbprint: adminKey.thumbprint,
+        privateKey: adminKey.privateKey,
+      }),
+      env
+    );
+    assert.equal(staleBulk.status, 403);
+    assert.equal(((await staleBulk.json()) as { code: string }).code, 'REAUTH_REQUIRED');
+
+    // Fresh auth succeeds for single AND bulk
+    const freshSingle = await worker.fetch(
+      await makeSignedRequest({
+        url: 'https://engi.example.com/api/admin/allowlist',
+        method: 'POST',
+        body: JSON.stringify({ email: 'brandnew.single@example.com', fullName: 'Single New' }),
+        token: adminToken,
+        sessionId: adminSessionId,
+        thumbprint: adminKey.thumbprint,
+        privateKey: adminKey.privateKey,
+      }),
+      env
+    );
+    assert.equal(freshSingle.status, 200);
+
+    const freshBulk = await worker.fetch(
+      await makeSignedRequest({
+        url: 'https://engi.example.com/api/admin/allowlist',
+        method: 'POST',
+        body: JSON.stringify({
+          emails: ['bulk.one@example.com', 'bulk.two@example.com'],
+        }),
+        token: adminToken,
+        sessionId: adminSessionId,
+        thumbprint: adminKey.thumbprint,
+        privateKey: adminKey.privateKey,
+      }),
+      env
+    );
+    assert.equal(freshBulk.status, 200);
+    const bulkBody = (await freshBulk.json()) as { count: number; entries: Array<{ email: string }> };
+    assert.equal(bulkBody.count, 2);
+    assert.equal(bulkBody.entries.length, 2);
+
+    // GET /api/admin/allowlist still loads cleanly with stale auth (reads do not force password modal)
+    const staleGet = await worker.fetch(
+      await makeSignedRequest({
+        url: 'https://engi.example.com/api/admin/allowlist',
+        method: 'GET',
+        token: staleAdminToken,
+        sessionId: adminSessionId,
+        thumbprint: adminKey.thumbprint,
+        privateKey: adminKey.privateKey,
+      }),
+      env
+    );
+    assert.equal(staleGet.status, 200);
+  });
+
+  it('enforces ADMIN_BOOTSTRAP_EXPIRES_AT and rate-limits concurrent guesses BEFORE secret comparison without logging secrets', async () => {
+    // 1. Missing expiry fails closed with 403 BOOTSTRAP_EXPIRED
+    const missingExpiry = await setupEnv('enforce', true);
+    missingExpiry.env.ADMIN_BOOTSTRAP_EXPIRES_AT = undefined;
+    const missingRes = await enrollDevice(
+      missingExpiry.env,
+      missingExpiry.adminToken,
+      await generateDeviceKeyPair(),
+      undefined,
+      'uid-admin',
+      'test-bootstrap-secret-999'
+    );
+    assert.equal(missingRes.status, 403);
+    assert.equal(((await missingRes.json()) as { code: string }).code, 'BOOTSTRAP_EXPIRED');
+
+    // 2. Past expiry fails closed with 403 BOOTSTRAP_EXPIRED
+    const pastExpiry = await setupEnv('enforce', true);
+    pastExpiry.env.ADMIN_BOOTSTRAP_EXPIRES_AT = new Date(Date.now() - 60_000).toISOString();
+    const pastRes = await enrollDevice(
+      pastExpiry.env,
+      pastExpiry.adminToken,
+      await generateDeviceKeyPair(),
+      undefined,
+      'uid-admin',
+      'test-bootstrap-secret-999'
+    );
+    assert.equal(pastRes.status, 403);
+    assert.equal(((await pastRes.json()) as { code: string }).code, 'BOOTSTRAP_EXPIRED');
+
+    // 3. Invalid expiry format fails closed with 403 BOOTSTRAP_EXPIRED
+    const invalidExpiry = await setupEnv('enforce', true);
+    invalidExpiry.env.ADMIN_BOOTSTRAP_EXPIRES_AT = 'not-a-date';
+    const invalidRes = await enrollDevice(
+      invalidExpiry.env,
+      invalidExpiry.adminToken,
+      await generateDeviceKeyPair(),
+      undefined,
+      'uid-admin',
+      'test-bootstrap-secret-999'
+    );
+    assert.equal(invalidRes.status, 403);
+    assert.equal(((await invalidRes.json()) as { code: string }).code, 'BOOTSTRAP_EXPIRED');
+
+    // 4. Pre-comparison concurrent rate limit: 7 concurrent wrong guesses -> max 5 reach comparison (403), remaining blocked (429)
+    const rateEnv = await setupEnv('enforce', true);
+    const adminKey = await generateDeviceKeyPair();
+    const wrongGuesses = Array.from({ length: 7 }, (_, i) => `wrong-guess-secret-canary-${i}`);
+    const concurrentResults = await Promise.all(
+      wrongGuesses.map((guess) =>
+        enrollDevice(rateEnv.env, rateEnv.adminToken, adminKey, undefined, 'uid-admin', guess)
+      )
+    );
+    const statusCounts = concurrentResults.reduce<Record<number, number>>((acc, r) => {
+      acc[r.status] = (acc[r.status] || 0) + 1;
+      return acc;
+    }, {});
+    assert.equal(statusCounts[403], 5, `Expected 5 attempts to return 403, got ${JSON.stringify(statusCounts)}`);
+    assert.equal(statusCounts[429], 2, `Expected 2 concurrent excess attempts to return 429, got ${JSON.stringify(statusCounts)}`);
+
+    // 5. Even the CORRECT bootstrap secret is blocked with 429 once the persistent DO limit is exhausted
+    const correctAfterLimit = await enrollDevice(
+      rateEnv.env,
+      rateEnv.adminToken,
+      adminKey,
+      undefined,
+      'uid-admin',
+      'test-bootstrap-secret-999'
+    );
+    assert.equal(correctAfterLimit.status, 429);
+    assert.equal(((await correctAfterLimit.json()) as { code: string }).code, 'RATE_LIMITED');
+
+    // 6. Inspect DO audit log directly: contains failure/rate-limit events and NEVER contains any submitted secret or real secret
+    const doStub = rateEnv.env.STUDENT_DEVICE_DO!.get(rateEnv.env.STUDENT_DEVICE_DO!.idFromName('uid-admin'));
+    const auditRes = await doStub.fetch(new Request('https://do.local/status?uid=uid-admin'));
+    assert.equal(auditRes.status, 200);
+    const auditJson = await auditRes.text();
+    assert.equal(auditJson.includes('test-bootstrap-secret-999'), false);
+    for (const guess of wrongGuesses) {
+      assert.equal(auditJson.includes(guess), false, `Audit log leaked submitted secret guess ${guess}`);
+    }
+    const parsedAudit = JSON.parse(auditJson) as { auditLog: Array<{ eventType: string }> };
+    const eventTypes = new Set(parsedAudit.auditLog.map((e) => e.eventType));
+    assert.ok(eventTypes.has('admin_bootstrap_failed'), 'Expected admin_bootstrap_failed audit event');
+    assert.ok(eventTypes.has('admin_bootstrap_rate_limited'), 'Expected admin_bootstrap_rate_limited audit event');
+
+    // 7. Sequential expiry check: even an expired bootstrap attempt consumes the counter before comparing
+    const expiredFlood = await setupEnv('enforce', true);
+    expiredFlood.env.ADMIN_BOOTSTRAP_EXPIRES_AT = new Date(Date.now() - 60_000).toISOString();
+    const expiredKey = await generateDeviceKeyPair();
+    for (let i = 0; i < 5; i += 1) {
+      const res = await enrollDevice(
+        expiredFlood.env,
+        expiredFlood.adminToken,
+        expiredKey,
+        undefined,
+        'uid-admin',
+        `expired-guess-${i}`
+      );
+      assert.equal(res.status, 403);
+    }
+    const expiredLocked = await enrollDevice(
+      expiredFlood.env,
+      expiredFlood.adminToken,
+      expiredKey,
+      undefined,
+      'uid-admin',
+      'test-bootstrap-secret-999'
+    );
+    assert.equal(expiredLocked.status, 429);
   });
 });

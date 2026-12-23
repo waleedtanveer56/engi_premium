@@ -140,6 +140,7 @@ describe('Firebase ID Token + Cloudflare KV Allowlist Security', () => {
 
     const env = {
       APPROVED_STUDENTS_KV: kv,
+      REQUIRE_ADMIN_DEVICE: 'false',
       ASSETS: createWorkerAssetsMock(),
       tokenVerifierOptions: { jwks: [jwk], nowSeconds: now },
     };
@@ -212,6 +213,7 @@ describe('Firebase ID Token + Cloudflare KV Allowlist Security', () => {
 
     const env = {
       APPROVED_STUDENTS_KV: kv,
+      REQUIRE_ADMIN_DEVICE: 'false',
       ASSETS: createWorkerAssetsMock(),
       tokenVerifierOptions: { jwks: [jwk], nowSeconds: now },
     };
@@ -243,6 +245,7 @@ describe('Firebase ID Token + Cloudflare KV Allowlist Security', () => {
 
     const env = {
       APPROVED_STUDENTS_KV: kv,
+      REQUIRE_ADMIN_DEVICE: 'false',
       ASSETS: createWorkerAssetsMock(),
       tokenVerifierOptions: { jwks: [jwk], nowSeconds: now },
     };
@@ -277,6 +280,7 @@ describe('Firebase ID Token + Cloudflare KV Allowlist Security', () => {
 
     const env: WorkerApiEnv = {
       APPROVED_STUDENTS_KV: kv,
+      REQUIRE_ADMIN_DEVICE: 'false',
       tokenVerifierOptions: { jwks: [jwk], nowSeconds: now },
     };
 
@@ -392,6 +396,7 @@ describe('Firebase ID Token + Cloudflare KV Allowlist Security', () => {
       APPROVED_STUDENTS_KV: kv,
       ADMIN_EMAILS: adminEmail,
       DEVICE_ENFORCEMENT_MODE: 'off',
+      REQUIRE_ADMIN_DEVICE: 'false',
       tokenVerifierOptions: { jwks: [jwk], nowSeconds: now },
     };
 

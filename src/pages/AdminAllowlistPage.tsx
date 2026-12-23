@@ -59,6 +59,7 @@ interface DeviceAuditEntry {
 }
 
 type PendingSensitiveAction =
+  | { type: 'approve-emails'; emails: string[]; fullName?: string; note?: string }
   | { type: 'reset'; email: string }
   | { type: 'revoke-sessions'; email: string }
   | { type: 'issue-code'; email: string }
@@ -89,6 +90,7 @@ export function AdminAllowlistPage() {
   const [devicesLoading, setDevicesLoading] = useState(false);
   const [enforcementMode, setEnforcementMode] = useState<DeviceEnforcementMode>('observe');
   const [requireEnrollmentCode, setRequireEnrollmentCode] = useState(true);
+  const [requireAdminDevice, setRequireAdminDevice] = useState(true);
   const [deviceSearch, setDeviceSearch] = useState('');
   const [deviceFilter, setDeviceFilter] = useState<'all' | 'registered' | 'unregistered' | 'pending_code'>('all');
   const [deviceBusyEmail, setDeviceBusyEmail] = useState<string | null>(null);
@@ -152,6 +154,7 @@ export function AdminAllowlistPage() {
         ok?: boolean;
         enforcementMode?: DeviceEnforcementMode;
         requireEnrollmentCode?: boolean;
+        requireAdminDevice?: boolean;
         entries?: AdminDeviceRow[];
         error?: string;
       };
@@ -163,6 +166,9 @@ export function AdminAllowlistPage() {
       if (data.enforcementMode) setEnforcementMode(data.enforcementMode);
       if (typeof data.requireEnrollmentCode === 'boolean') {
         setRequireEnrollmentCode(data.requireEnrollmentCode);
+      }
+      if (typeof data.requireAdminDevice === 'boolean') {
+        setRequireAdminDevice(data.requireAdminDevice);
       }
     } catch {
       setFeedback({ ok: false, text: 'Could not reach the device management service.' });
@@ -181,6 +187,67 @@ export function AdminAllowlistPage() {
     }
   }, [activeTab, loadDevices]);
 
+  const submitApproveEmails = async (
+    payload: { emails: string[]; fullName?: string; note?: string },
+    skipReauthPrompt = false
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (submitting) return { ok: false, error: 'Already submitting.' };
+    setSubmitting(true);
+    setFeedback(null);
+    try {
+      const resp = await authenticatedFetch(
+        '/api/admin/allowlist',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(
+            payload.emails.length === 1
+              ? {
+                  email: payload.emails[0],
+                  fullName: payload.fullName || undefined,
+                  note: payload.note || undefined,
+                }
+              : {
+                  emails: payload.emails,
+                  note: payload.note || undefined,
+                }
+          ),
+        },
+        { skipGlobalInvalidation: true }
+      );
+      const data = (await resp.json()) as {
+        ok?: boolean;
+        count?: number;
+        code?: string;
+        error?: string;
+      };
+      if (resp.status === 403 && data.code === 'REAUTH_REQUIRED' && !skipReauthPrompt) {
+        promptReauthForAction({ type: 'approve-emails', ...payload }, data.error);
+        return { ok: false, error: data.error };
+      }
+      if (!resp.ok || !data.ok) {
+        const msg = data.error || 'Unable to approve email address.';
+        setFeedback({ ok: false, text: msg });
+        return { ok: false, error: msg };
+      }
+      setEmailInput('');
+      setNameInput('');
+      setNoteInput('');
+      setFeedback({
+        ok: true,
+        text: `Approved ${data.count || payload.emails.length} student email${(data.count || payload.emails.length) === 1 ? '' : 's'} in Cloudflare KV.`,
+      });
+      await loadAllowlist();
+      return { ok: true };
+    } catch {
+      const msg = 'Network error while updating allowlist.';
+      setFeedback({ ok: false, text: msg });
+      return { ok: false, error: msg };
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleAddEmails = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
@@ -195,43 +262,11 @@ export function AdminAllowlistPage() {
       return;
     }
 
-    setSubmitting(true);
-    setFeedback(null);
-    try {
-      const resp = await authenticatedFetch('/api/admin/allowlist', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(
-          rawTokens.length === 1
-            ? {
-                email: rawTokens[0],
-                fullName: nameInput.trim() || undefined,
-                note: noteInput.trim() || undefined,
-              }
-            : {
-                emails: rawTokens,
-                note: noteInput.trim() || undefined,
-              }
-        ),
-      });
-      const data = (await resp.json()) as { ok?: boolean; count?: number; error?: string };
-      if (!resp.ok || !data.ok) {
-        setFeedback({ ok: false, text: data.error || 'Unable to approve email address.' });
-        return;
-      }
-      setEmailInput('');
-      setNameInput('');
-      setNoteInput('');
-      setFeedback({
-        ok: true,
-        text: `Approved ${data.count || rawTokens.length} student email${(data.count || rawTokens.length) === 1 ? '' : 's'} in Cloudflare KV.`,
-      });
-      await loadAllowlist();
-    } catch {
-      setFeedback({ ok: false, text: 'Network error while updating allowlist.' });
-    } finally {
-      setSubmitting(false);
-    }
+    await submitApproveEmails({
+      emails: rawTokens,
+      fullName: nameInput.trim() || undefined,
+      note: noteInput.trim() || undefined,
+    });
   };
 
   const promptReauthForAction = (action: PendingSensitiveAction, message?: string) => {
@@ -274,6 +309,9 @@ export function AdminAllowlistPage() {
       });
       await loadAllowlist();
       return true;
+    } catch {
+      setFeedback({ ok: false, text: 'Network error while updating student access.' });
+      return false;
     } finally {
       setBusyEmail(null);
     }
@@ -308,6 +346,9 @@ export function AdminAllowlistPage() {
       setFeedback({ ok: true, text: `Restored approved access for ${entry.email}.` });
       await loadAllowlist();
       return true;
+    } catch {
+      setFeedback({ ok: false, text: 'Network error while restoring approval.' });
+      return false;
     } finally {
       setBusyEmail(null);
     }
@@ -345,6 +386,9 @@ export function AdminAllowlistPage() {
       });
       await loadAllowlist();
       return true;
+    } catch {
+      setFeedback({ ok: false, text: 'Network error while updating account status.' });
+      return false;
     } finally {
       setBusyEmail(null);
     }
@@ -426,15 +470,29 @@ export function AdminAllowlistPage() {
           setConfirmError('Enter your administrator password to confirm this sensitive action.');
           return;
         }
-        const reauth = await reauthAdminWithPassword(reauthPassword);
+        const submittedPwd = reauthPassword;
+        setReauthPassword('');
+        const reauth = await reauthAdminWithPassword(submittedPwd);
         if (!reauth.ok) {
           setConfirmError(reauth.message);
           return;
         }
-        setReauthPassword('');
         setReauthRequired(false);
       }
 
+      if (confirmAction.type === 'approve-emails') {
+        const res = await submitApproveEmails(
+          {
+            emails: confirmAction.emails,
+            fullName: confirmAction.fullName,
+            note: confirmAction.note,
+          },
+          true
+        );
+        if (res.ok) setConfirmAction(null);
+        else setConfirmError(res.error || 'Unable to approve student email(s). Please retry.');
+        return;
+      }
       if (confirmAction.type === 'issue-code') {
         const ok = await handleIssueCode(confirmAction.email, true);
         if (ok) setConfirmAction(null);
@@ -586,7 +644,7 @@ export function AdminAllowlistPage() {
           <p className="text-sm text-[#A7A29A] mt-1">
             {activeTab === 'allowlist'
               ? 'Only verified Firebase accounts whose lowercase email is approved here can access protected Engi Premium routes and course APIs.'
-              : `Single-device enforcement mode: ${enforcementMode.toUpperCase()} · Activation code required: ${requireEnrollmentCode ? 'YES' : 'NO'}.`}
+              : `Student mode: ${enforcementMode.toUpperCase()} · Activation code required: ${requireEnrollmentCode ? 'YES' : 'NO'} · Admin device required: ${requireAdminDevice ? 'YES' : 'NO'}.`}
           </p>
         </div>
 
@@ -1111,7 +1169,11 @@ export function AdminAllowlistPage() {
                   Confirm Sensitive Action
                 </p>
                 <h2 className="font-display text-xl font-semibold text-[#F2EBDD] mt-1">
-                  {confirmAction.type === 'reset'
+                  {confirmAction.type === 'approve-emails'
+                    ? confirmAction.emails.length === 1
+                      ? 'Confirm Student Approval'
+                      : `Confirm Bulk Approval (${confirmAction.emails.length})`
+                    : confirmAction.type === 'reset'
                     ? 'Reset Registered Device'
                     : confirmAction.type === 'revoke-sessions'
                     ? 'Revoke Active Sessions'
@@ -1130,7 +1192,10 @@ export function AdminAllowlistPage() {
               </div>
               <button
                 type="button"
-                onClick={() => setConfirmAction(null)}
+                onClick={() => {
+                  setReauthPassword('');
+                  setConfirmAction(null);
+                }}
                 aria-label="Close modal"
                 className="text-[#A7A29A] hover:text-[#F2EBDD] cursor-pointer"
               >
@@ -1139,7 +1204,9 @@ export function AdminAllowlistPage() {
             </div>
 
             <p className="text-xs text-[#A7A29A] leading-relaxed">
-              {confirmAction.type === 'reset'
+              {confirmAction.type === 'approve-emails'
+                ? `Re-confirm your administrator password once to approve ${confirmAction.emails.length} student email${confirmAction.emails.length === 1 ? '' : 's'} (${confirmAction.emails.slice(0, 3).join(', ')}${confirmAction.emails.length > 3 ? ` +${confirmAction.emails.length - 3} more` : ''}). Your form entries are preserved.`
+                : confirmAction.type === 'reset'
                 ? `This will unbind the registered browser key, invalidate all active sessions, and clear any pending code for ${confirmAction.email}. Course approval will be preserved so they can register a replacement device after receiving a new activation code.`
                 : confirmAction.type === 'revoke-sessions'
                 ? `This will immediately sign out all active sessions for ${confirmAction.email}. Their registered device key remains bound.`
@@ -1198,7 +1265,10 @@ export function AdminAllowlistPage() {
             <div className="flex gap-3 pt-1">
               <button
                 type="button"
-                onClick={() => setConfirmAction(null)}
+                onClick={() => {
+                  setReauthPassword('');
+                  setConfirmAction(null);
+                }}
                 className="flex-1 py-2.5 rounded-xl bg-[#111214] border border-[#303034] text-sm text-[#F2EBDD] cursor-pointer"
               >
                 Cancel

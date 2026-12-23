@@ -65,8 +65,11 @@ export interface AccessDenialInfo {
 export interface DeviceSecurityState {
   enforcementMode: DeviceEnforcementMode;
   requireEnrollmentCode: boolean;
+  requireAdminDevice: boolean;
   hasPendingEnrollmentCode: boolean;
   isAdminBootstrapEligible: boolean;
+  adminBootstrapEnabled: boolean;
+  adminBootstrapExpired: boolean;
   hasRegisteredDevice: boolean;
   registeredDeviceLabel: string | null;
   registeredAt: string | null;
@@ -145,10 +148,13 @@ function buildDeviceInfo(session: ServerAuthSession): DeviceSecurityState {
   return {
     enforcementMode: session.enforcementMode ?? 'observe',
     requireEnrollmentCode: Boolean(session.requireEnrollmentCode),
+    requireAdminDevice: session.requireAdminDevice !== false,
     hasPendingEnrollmentCode: Boolean(
       session.hasPendingEnrollmentCode ?? session.device?.hasPendingEnrollmentCode
     ),
     isAdminBootstrapEligible: Boolean(session.isAdminBootstrapEligible),
+    adminBootstrapEnabled: Boolean(session.adminBootstrapEnabled),
+    adminBootstrapExpired: Boolean(session.adminBootstrapExpired),
     hasRegisteredDevice: Boolean(session.device?.hasRegisteredDevice),
     registeredDeviceLabel: session.device?.deviceLabel ?? null,
     registeredAt: session.device?.registeredAt ?? null,
@@ -397,10 +403,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setDeviceInfo(nextDeviceInfo);
 
         const mode = verifiedSession.enforcementMode ?? 'observe';
+        const requireAdminDevice = verifiedSession.requireAdminDevice !== false;
+        const enforceDeviceForThisUser =
+          mode !== 'off' || (requireAdminDevice && verifiedSession.isAdmin);
         const hasRegisteredDevice = Boolean(verifiedSession.device?.hasRegisteredDevice);
 
-        // Enforce single-device verification when enforcement mode is active
-        if (mode !== 'off') {
+        // Enforce single-device verification for students (per rollout mode) and independently for admins
+        if (enforceDeviceForThisUser) {
           if (hasRegisteredDevice) {
             if (!isDeviceCryptoSupported()) {
               lockProtectedMemory();
@@ -442,7 +451,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               await createOrRotateDeviceSession();
               if (authFlowEpoch.current !== epoch) return 'loading';
             }
-          } else if (mode === 'enforce' || verifiedSession.isAdmin) {
+          } else if (mode === 'enforce' || (requireAdminDevice && verifiedSession.isAdmin)) {
             lockProtectedMemory();
             setSession(verifiedSession);
             setDenialInfo(null);

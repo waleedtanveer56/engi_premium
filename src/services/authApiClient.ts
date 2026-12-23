@@ -38,8 +38,11 @@ export interface ServerAuthSession {
   approved: true;
   isAdmin: boolean;
   isAdminBootstrapEligible?: boolean;
+  adminBootstrapEnabled?: boolean;
+  adminBootstrapExpired?: boolean;
   enforcementMode?: DeviceEnforcementMode;
   requireEnrollmentCode?: boolean;
+  requireAdminDevice?: boolean;
   hasPendingEnrollmentCode?: boolean;
   deviceProofVerified?: boolean;
   device?: PublicDeviceSummary | null;
@@ -243,7 +246,10 @@ export async function authenticatedFetch(
   return response;
 }
 
-export async function verifyServerSession(forceRefreshToken = false): Promise<ServerAuthSession> {
+export async function verifyServerSession(
+  forceRefreshToken = false,
+  allowStaleVerificationRetry = true
+): Promise<ServerAuthSession> {
   const token = await getFreshBearerToken(forceRefreshToken);
   const currentUser = auth.currentUser;
   const headers = new Headers({
@@ -277,6 +283,25 @@ export async function verifyServerSession(forceRefreshToken = false): Promise<Se
   };
 
   if (!response.ok || !data.ok || !data.approved) {
+    // If Firebase reports the user is already verified but the ID token held a stale claim,
+    // reload the user, force-refresh the signed ID token, and retry server verification ONCE.
+    // Never sends an email and never fakes email_verified.
+    if (
+      allowStaleVerificationRetry &&
+      response.status === 403 &&
+      data.code === 'EMAIL_NOT_VERIFIED' &&
+      auth.currentUser
+    ) {
+      try {
+        await auth.currentUser.reload();
+        if (auth.currentUser.emailVerified) {
+          return await verifyServerSession(true, false);
+        }
+      } catch {
+        // Fall through to report the original server verification result safely
+      }
+    }
+
     throw new AuthApiError(
       response.status,
       data.code || (response.status === 401 ? 'TOKEN_INVALID' : 'EMAIL_NOT_APPROVED'),

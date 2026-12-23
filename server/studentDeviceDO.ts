@@ -303,7 +303,11 @@ export class StudentDeviceController {
           typeof body.externalPendingCodeIssuedAt === 'number' ? body.externalPendingCodeIssuedAt : 0;
 
         if (bootstrapAuthorized) {
-          if (!this.store.checkAndBumpRateLimit('enroll:admin_bootstrap', 5, 15 * 60 * 1000, nowMs)) {
+          const alreadyCounted = body.bootstrapAttemptCounted === true;
+          if (
+            !alreadyCounted &&
+            !this.store.checkAndBumpRateLimit('enroll:admin_bootstrap', 5, 15 * 60 * 1000, nowMs)
+          ) {
             return jsonRes(
               { ok: false, code: 'RATE_LIMITED', error: 'Too many administrator bootstrap attempts. Please wait 15 minutes.' },
               429
@@ -907,6 +911,70 @@ export class StudentDeviceController {
           createdAt: nowIso,
         });
         return jsonRes({ ok: true, summary: toPublicDeviceSummary(updated) });
+      }
+
+      if (action === '/admin/consume-bootstrap-attempt') {
+        if (!uid || !email) {
+          return jsonRes({ ok: false, code: 'INVALID_IDENTITY', error: 'Valid administrator identity required.' }, 400);
+        }
+        const state = this.ensureState(uid, email);
+        if (state.publicKeyJwk && state.deviceStatus === 'active') {
+          return jsonRes(
+            {
+              ok: false,
+              code: 'DEVICE_ALREADY_REGISTERED',
+              error: 'This account is already registered on another device.',
+              registeredDeviceLabel: state.deviceLabel,
+              lastActiveAt: state.lastActiveAt,
+            },
+            409
+          );
+        }
+        if (state.adminBootstrapConsumedAt) {
+          return jsonRes(
+            {
+              ok: false,
+              code: 'BOOTSTRAP_ALREADY_CONSUMED',
+              error: 'Administrator first-device bootstrap was already used for this account state. Use a device reset or activation code.',
+            },
+            403
+          );
+        }
+        if (!this.store.checkAndBumpRateLimit('enroll:admin_bootstrap', 5, 15 * 60 * 1000, nowMs)) {
+          this.store.appendAudit({
+            eventType: 'admin_bootstrap_rate_limited',
+            actorEmail: email,
+            deviceLabel: null,
+            detail: 'Administrator bootstrap attempt blocked by 15-minute rate limit (max 5 attempts).',
+            createdAt: nowIso,
+          });
+          return jsonRes(
+            {
+              ok: false,
+              code: 'RATE_LIMITED',
+              error: 'Too many administrator bootstrap attempts. Please wait 15 minutes before trying again.',
+            },
+            429
+          );
+        }
+        return jsonRes({ ok: true, allowed: true });
+      }
+
+      if (action === '/admin/log-event') {
+        if (!uid) return jsonRes({ ok: false, error: 'UID required.' }, 400);
+        const eventType =
+          typeof body.eventType === 'string' && /^[a-z0-9_]{3,64}$/.test(body.eventType)
+            ? body.eventType
+            : 'security_event';
+        const detail = sanitizeDeviceLabel(typeof body.detail === 'string' ? body.detail : 'Security event');
+        this.store.appendAudit({
+          eventType,
+          actorEmail: email || 'unknown',
+          deviceLabel: null,
+          detail,
+          createdAt: nowIso,
+        });
+        return jsonRes({ ok: true });
       }
 
       return jsonRes({ ok: false, error: 'Unknown device DO action.' }, 404);

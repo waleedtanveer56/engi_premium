@@ -103,6 +103,7 @@ async function createTestAuthFixture(email = 'student@example.com') {
 
   const baseEnv: WorkerApiEnv = {
     APPROVED_STUDENTS_KV: kv,
+    REQUIRE_ADMIN_DEVICE: 'false',
     tokenVerifierOptions: {
       jwks: [jwk],
       nowSeconds: now,
