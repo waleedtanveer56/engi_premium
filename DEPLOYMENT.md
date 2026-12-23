@@ -185,12 +185,13 @@ If an outage or browser compatibility issue prevents legitimate students from si
 ## 9. Build, Test & Verify
 
 ```bash
-npm install
-npm run lint
-npm test
-npm run validate:vocab
-npm run build
-npx wrangler deploy
+bun install --frozen-lockfile
+bun run lint
+bun run test
+bun run validate:vocab
+bun run build
+bun run deploy:dry-run
+bun run deploy
 ```
 
 ### Post-Deploy Verification Checklist

@@ -18,7 +18,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: 1.4.4
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -34,3 +34,6 @@ jobs:
 
       - name: Build production bundle
         run: bun run build
+
+      - name: Validate Cloudflare Worker deployment config (dry-run)
+        run: bun run deploy:dry-run

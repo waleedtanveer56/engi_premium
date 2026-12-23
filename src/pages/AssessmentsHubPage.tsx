@@ -6,16 +6,8 @@ import {
   Play,
   RotateCcw,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+import { Suspense, lazy, useEffect, useState } from 'react';
+const MockComparisonChart = lazy(() => import('../components/charts/MockComparisonChart'));
 import { getProtectedMocks } from '../services/protectedContentStore';
 import { OFFICIAL_ICAP_ECS_GUIDE, TERM_TESTS } from '../content/modules';
 import { db } from '../storage/db';
@@ -177,25 +169,13 @@ export function AssessmentsHubPage({ onStartExam }: Props) {
 
         {hasAnyMockAttempt ? (
           <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={mockComparisonData}>
-                <CartesianGrid stroke="var(--engi-border)" strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="name" stroke="var(--engi-text-secondary)" tick={{ fill: 'var(--engi-text-secondary)' }} fontSize={12} />
-                <YAxis domain={[0, 100]} stroke="var(--engi-text-secondary)" tick={{ fill: 'var(--engi-text-secondary)' }} fontSize={12} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: 'var(--engi-bg-card)',
-                    border: '1px solid var(--engi-border)',
-                    borderRadius: '10px',
-                    fontSize: '12px',
-                    color: 'var(--engi-text-primary)',
-                  }}
-                />
-                <Bar dataKey="Core" fill="var(--engi-gold-solid)" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="Reading" fill="var(--engi-success-solid)" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="WordCheck" name="Writing Word-Check" fill="var(--engi-chart-gold-light)" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+            <Suspense
+              fallback={
+                <div className="h-full w-full rounded-xl border border-[#303034] bg-[#111214]/50 animate-pulse" />
+              }
+            >
+              <MockComparisonChart data={mockComparisonData} />
+            </Suspense>
           </div>
         ) : (
           <div className="bg-[#111214] border border-[#303034] rounded-xl p-6 text-center text-xs text-[#A7A29A]">
