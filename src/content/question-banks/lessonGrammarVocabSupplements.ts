@@ -82,7 +82,7 @@ export const LESSON_01_SUPPLEMENTS: MCQQuestion[] = [
     options: ['36 (average = 38.0, meeting Reading B2 benchmark 38)', '30 (average = 36.0)', '34 (average = 37.33)'],
     correctIndex: 0,
     hint: 'When Reading is B1, the three-component average must reach at least Reading’s B2 benchmark (38).',
-    explanation: '(35 + 43 + 36) / 3 = 114 / 3 = 38.0, which meets the Reading B2 benchmark (38). Options B and C fall below 38.',
+    explanation: '(35 + 43 + 36) / 3 = 114 / 3 = 38.0, which meets the Reading B2 benchmark (38). Core scores of 30 (36.0) and 34 (37.33) fall below 38.',
     ruleTested: 'ICAP compensatory average calculation',
   },
   {

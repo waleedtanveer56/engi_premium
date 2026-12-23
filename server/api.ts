@@ -481,11 +481,14 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
           const page = await kv.list({ prefix: APPROVED_KEY_PREFIX, cursor, limit: 500 });
           for (const key of page.keys) {
             const email = key.name.slice(APPROVED_KEY_PREFIX.length);
-            if (query && !email.includes(query)) continue;
             const rec = await readApprovalRecord(kv, email);
             if (!rec) continue;
-            if (query && rec.fullName && !rec.fullName.toLowerCase().includes(query) && !email.includes(query)) {
-              continue;
+            if (query) {
+              const emailMatches = email.toLowerCase().includes(query);
+              const nameMatches = Boolean(rec.fullName && rec.fullName.toLowerCase().includes(query));
+              if (!emailMatches && !nameMatches) {
+                continue;
+              }
             }
             const disabled = Boolean(await kv.get(`${DISABLED_EMAIL_PREFIX}${email}`));
             entries.push({ ...rec, disabled });

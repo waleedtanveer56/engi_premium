@@ -12,6 +12,7 @@ import {
   isWordDifficult,
   isWordDueForRevision,
 } from './vocabularyService';
+import { createOptionOrder } from '../utils/mcqRandomizer';
 
 export interface VocabularyPracticeFormatMeta {
   id: VocabularyPracticeFormat;
@@ -255,8 +256,10 @@ function buildOptionsTuple(
 
   if (uniqueDistractors.length < 3) return null;
 
-  const combined = shuffleWithRng([correctOption.trim(), ...uniqueDistractors], rng);
-  const correctIndex = combined.findIndex((o) => o === correctOption.trim());
+  const baseItems = [correctOption.trim(), ...uniqueDistractors];
+  const order = createOptionOrder(baseItems.length, { rng });
+  const combined = order.map((idx) => baseItems[idx]);
+  const correctIndex = order.indexOf(0);
   if (correctIndex < 0) return null;
 
   return {

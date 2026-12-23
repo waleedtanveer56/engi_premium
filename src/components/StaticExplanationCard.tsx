@@ -1,7 +1,15 @@
 import { AlertCircle, BookOpen, CheckCircle2, HelpCircle, Library, PlayCircle } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { buildStaticMistakeExplanation } from '../services/explanationService';
 import type { SkillCategory } from '../types';
+import {
+  createOptionOrder,
+  formatAnswerWithRandomizedLetter,
+  getDisplayedOptions,
+  loadOptionOrderHistory,
+  saveOptionOrderHistory,
+  toOriginalOptionIndex,
+} from '../utils/mcqRandomizer';
 
 interface Props {
   questionId: string;
@@ -48,6 +56,26 @@ export function StaticExplanationCard({
   const [relatedSelectedIdx, setRelatedSelectedIdx] = useState<number | null>(null);
 
   const relatedQ = details.relatedPracticeQuestion;
+  const [relatedOrder, setRelatedOrder] = useState<number[]>(() => {
+    if (!relatedQ) return [];
+    const prev = loadOptionOrderHistory('static-explain');
+    const order = createOptionOrder(relatedQ.options.length, { previousOrder: prev[relatedQ.id] });
+    saveOptionOrderHistory({ [relatedQ.id]: order }, 'static-explain');
+    return order;
+  });
+
+  useEffect(() => {
+    if (!relatedQ) {
+      setRelatedOrder([]);
+      setRelatedSelectedIdx(null);
+      return;
+    }
+    const prev = loadOptionOrderHistory('static-explain');
+    const order = createOptionOrder(relatedQ.options.length, { previousOrder: prev[relatedQ.id] });
+    saveOptionOrderHistory({ [relatedQ.id]: order }, 'static-explain');
+    setRelatedOrder(order);
+    setRelatedSelectedIdx(null);
+  }, [relatedQ?.id]);
 
   return (
     <div className="bg-[#111214] border border-[#303034] rounded-xl p-4 space-y-3 text-xs">
@@ -134,7 +162,14 @@ export function StaticExplanationCard({
             {relatedSelectedIdx !== null && (
               <button
                 type="button"
-                onClick={() => setRelatedSelectedIdx(null)}
+                onClick={() => {
+                  const nextOrder = createOptionOrder(relatedQ.options.length, {
+                    previousOrder: relatedOrder,
+                  });
+                  saveOptionOrderHistory({ [relatedQ.id]: nextOrder }, 'static-explain');
+                  setRelatedOrder(nextOrder);
+                  setRelatedSelectedIdx(null);
+                }}
                 className="text-[11px] text-[#A7A29A] hover:text-[#F2EBDD] cursor-pointer"
               >
                 Reset
@@ -143,16 +178,24 @@ export function StaticExplanationCard({
           </div>
           <p className="text-[#F2EBDD]">{relatedQ.prompt}</p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
-            {relatedQ.options.map((opt, idx) => {
+            {getDisplayedOptions(relatedQ, relatedOrder).map((opt) => {
               const answered = relatedSelectedIdx !== null;
-              const isSelected = relatedSelectedIdx === idx;
-              const isCorrect = idx === relatedQ.correctIndex;
+              const isSelected = relatedSelectedIdx === opt.originalIndex;
+              const isCorrect = opt.originalIndex === relatedQ.correctIndex;
               return (
                 <button
-                  key={idx}
+                  key={`${relatedQ.id}-${opt.originalIndex}`}
                   type="button"
                   disabled={answered}
-                  onClick={() => setRelatedSelectedIdx(idx)}
+                  onClick={() =>
+                    setRelatedSelectedIdx(
+                      toOriginalOptionIndex(
+                        relatedOrder,
+                        opt.displayedIndex,
+                        relatedQ.options.length
+                      )
+                    )
+                  }
                   className={`text-left px-2.5 py-1.5 rounded-lg border transition-colors ${
                     !answered
                       ? 'bg-[#111214] border-[#303034] text-[#F2EBDD] hover:border-[#D6B15A] cursor-pointer'
@@ -163,8 +206,8 @@ export function StaticExplanationCard({
                           : 'bg-[#111214] border-[#303034] text-[#A7A29A]'
                   }`}
                 >
-                  <span className="font-mono text-[#D6B15A] mr-1">{String.fromCharCode(65 + idx)}.</span>
-                  {opt}
+                  <span className="font-mono text-[#D6B15A] mr-1">{opt.letter}.</span>
+                  {opt.text}
                 </button>
               );
             })}
@@ -176,7 +219,12 @@ export function StaticExplanationCard({
               }`}
             >
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-              <span>{relatedQ.explanation}</span>
+              <span>
+                {relatedSelectedIdx === relatedQ.correctIndex
+                  ? `Correct (${formatAnswerWithRandomizedLetter(relatedQ, relatedOrder, relatedQ.correctIndex)}). `
+                  : `Correct answer: ${formatAnswerWithRandomizedLetter(relatedQ, relatedOrder, relatedQ.correctIndex)}. `}
+                {relatedQ.explanation}
+              </span>
             </p>
           )}
         </div>

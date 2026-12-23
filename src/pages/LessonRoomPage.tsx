@@ -42,9 +42,17 @@ import {
 } from '../content/question-banks/writingPrompts';
 import { useSpeechSynthesis } from '../hooks/useSpeechSynthesis';
 import { computeChecklistCompletion, getChecklistForPart } from '../services/referenceLibraryService';
-import { db, logMistakeToNotebook, recordStudyActivity, updateLessonProgress } from '../storage/db';
+import { db, getActiveStorageUid, logMistakeToNotebook, recordStudyActivity, updateLessonProgress } from '../storage/db';
 import { getDiagnosticReport, getMasteryThreshold, saveDiagnosticReport } from '../storage/preferences';
 import type { LessonProgressRecord, MCQQuestion } from '../types';
+import {
+  buildOptionOrderMap,
+  formatAnswerWithRandomizedLetter,
+  getDisplayedOptions,
+  loadOptionOrderHistory,
+  saveOptionOrderHistory,
+  toOriginalOptionIndex,
+} from '../utils/mcqRandomizer';
 import {
   checkWordLimit,
   countWords,
@@ -82,17 +90,21 @@ export function LessonRoomPage({
   const [progress, setProgress] = useState<LessonProgressRecord | null>(null);
   const [bookmarked, setBookmarked] = useState(false);
 
-  // Practice & Quiz answers
+  // Practice & Quiz answers + stable randomized option orders
   const [guidedAnswers, setGuidedAnswers] = useState<Record<string, number>>({});
+  const [guidedOptionOrders, setGuidedOptionOrders] = useState<Record<string, number[]>>({});
   const [showHintIds, setShowHintIds] = useState<Record<string, boolean>>({});
   const [indepAnswers, setIndepAnswers] = useState<Record<string, number>>({});
+  const [indepOptionOrders, setIndepOptionOrders] = useState<Record<string, number[]>>({});
   const [indepSubmitted, setIndepSubmitted] = useState(false);
   const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
+  const [quizOptionOrders, setQuizOptionOrders] = useState<Record<string, number[]>>({});
   const [quizSubmitted, setQuizSubmitted] = useState(false);
   const [quizResult, setQuizResult] = useState<{ correct: number; total: number; accuracy: number } | null>(null);
 
   // Diagnostic state (Lesson 02)
   const [diagAnswers, setDiagAnswers] = useState<Record<string, number>>({});
+  const [diagOptionOrders, setDiagOptionOrders] = useState<Record<string, number[]>>({});
   const [diagWritingText, setDiagWritingText] = useState('');
   const [diagWritingChecklist, setDiagWritingChecklist] = useState<Record<string, boolean>>({});
   const [diagReport, setDiagReport] = useState<{
@@ -135,15 +147,34 @@ export function LessonRoomPage({
     (lesson.interactiveWritingTaskIds && lesson.interactiveWritingTaskIds.length > 0);
 
   useEffect(() => {
+    const uid = getActiveStorageUid();
+    const scope = `lesson:${lesson.id}`;
+    const prevOrders = loadOptionOrderHistory(scope, uid);
+    const nextGuidedOrders = buildOptionOrderMap(lesson.guidedPractice, { previousOrders: prevOrders });
+    const nextIndepOrders = buildOptionOrderMap(lesson.independentPractice, { previousOrders: prevOrders });
+    const nextQuizOrders = buildOptionOrderMap(lesson.assessmentQuiz, { previousOrders: prevOrders });
+    const nextDiagOrders = lesson.isDiagnostic
+      ? buildOptionOrderMap(DIAGNOSTIC_QUESTIONS, { previousOrders: prevOrders })
+      : {};
+    saveOptionOrderHistory(
+      { ...nextGuidedOrders, ...nextIndepOrders, ...nextQuizOrders, ...nextDiagOrders },
+      scope,
+      uid
+    );
+
     setTab('teach');
     setGuidedAnswers({});
+    setGuidedOptionOrders(nextGuidedOrders);
     setShowHintIds({});
     setIndepAnswers({});
+    setIndepOptionOrders(nextIndepOrders);
     setIndepSubmitted(false);
     setQuizAnswers({});
+    setQuizOptionOrders(nextQuizOrders);
     setQuizSubmitted(false);
     setQuizResult(null);
     setDiagAnswers({});
+    setDiagOptionOrders(nextDiagOrders);
     setDiagWritingText('');
     setDiagWritingChecklist({});
     const existingDiag = lesson.isDiagnostic ? getDiagnosticReport() : null;
@@ -1180,7 +1211,18 @@ export function LessonRoomPage({
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    onClick={() => setDiagReport(null)}
+                    onClick={() => {
+                      const uid = getActiveStorageUid();
+                      const scope = `lesson:${lesson.id}`;
+                      const prevOrders = { ...loadOptionOrderHistory(scope, uid), ...diagOptionOrders };
+                      const nextDiagOrders = buildOptionOrderMap(DIAGNOSTIC_QUESTIONS, {
+                        previousOrders: prevOrders,
+                      });
+                      saveOptionOrderHistory(nextDiagOrders, scope, uid);
+                      setDiagOptionOrders(nextDiagOrders);
+                      setDiagAnswers({});
+                      setDiagReport(null);
+                    }}
                     className="px-4 py-2.5 rounded-xl bg-[#111214] border border-[#303034] hover:border-[#D6B15A] text-xs font-medium text-[#F2EBDD] cursor-pointer"
                   >
                     Retake Diagnostic
@@ -1282,18 +1324,27 @@ export function LessonRoomPage({
                   </div>
                   <p className="text-sm text-[#F2EBDD] leading-relaxed">{q.prompt}</p>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    {q.options.map((opt, oi) => (
+                    {getDisplayedOptions(q, diagOptionOrders[q.id]).map((opt) => (
                       <button
-                        key={oi}
+                        key={`${q.id}-${opt.originalIndex}`}
                         type="button"
-                        onClick={() => setDiagAnswers((prev) => ({ ...prev, [q.id]: oi }))}
+                        onClick={() =>
+                          setDiagAnswers((prev) => ({
+                            ...prev,
+                            [q.id]: toOriginalOptionIndex(
+                              diagOptionOrders[q.id],
+                              opt.displayedIndex,
+                              q.options.length
+                            ),
+                          }))
+                        }
                         className={`p-3 rounded-lg border text-left text-xs font-medium cursor-pointer ${
-                          diagAnswers[q.id] === oi
+                          diagAnswers[q.id] === opt.originalIndex
                             ? 'bg-[#D6B15A] text-[#090A0D] border-[#D6B15A]'
                             : 'bg-[#111214] border-[#303034] text-[#F2EBDD] hover:border-[#A98238]'
                         }`}
                       >
-                        {String.fromCharCode(65 + oi)}. {opt}
+                        {opt.letter}. {opt.text}
                       </button>
                     ))}
                   </div>
@@ -1412,21 +1463,30 @@ export function LessonRoomPage({
                 )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {q.options.map((opt, oi) => {
+                  {getDisplayedOptions(q, guidedOptionOrders[q.id]).map((opt) => {
                     let cls = 'bg-[#111214] border-[#303034] text-[#F2EBDD] hover:border-[#A98238]';
                     if (answered) {
-                      if (oi === q.correctIndex) cls = 'bg-[#43A779]/15 border-[#43A779] text-[#43A779] font-semibold';
-                      else if (oi === picked) cls = 'bg-[#CF6666]/15 border-[#CF6666] text-[#CF6666]';
+                      if (opt.originalIndex === q.correctIndex) cls = 'bg-[#43A779]/15 border-[#43A779] text-[#43A779] font-semibold';
+                      else if (opt.originalIndex === picked) cls = 'bg-[#CF6666]/15 border-[#CF6666] text-[#CF6666]';
                     }
                     return (
                       <button
-                        key={oi}
+                        key={`${q.id}-${opt.originalIndex}`}
                         type="button"
-                        onClick={() => handleGuidedSelect(q, oi)}
+                        onClick={() =>
+                          handleGuidedSelect(
+                            q,
+                            toOriginalOptionIndex(
+                              guidedOptionOrders[q.id],
+                              opt.displayedIndex,
+                              q.options.length
+                            )
+                          )
+                        }
                         className={`p-3 rounded-lg border text-left text-xs sm:text-sm transition-colors cursor-pointer ${cls}`}
                       >
-                        <span className="font-mono mr-1.5 opacity-75">{String.fromCharCode(65 + oi)}.</span>
-                        {opt}
+                        <span className="font-mono mr-1.5 opacity-75">{opt.letter}.</span>
+                        {opt.text}
                       </button>
                     );
                   })}
@@ -1437,7 +1497,9 @@ export function LessonRoomPage({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className={`inline-flex items-center gap-1.5 font-semibold ${correct ? 'text-[#43A779]' : 'text-[#CF6666]'}`}>
                         {correct ? <CheckCircle2 className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
-                        {correct ? 'Correct!' : `Incorrect — Correct answer: ${q.options[q.correctIndex]}`}
+                        {correct
+                          ? 'Correct!'
+                          : `Incorrect — Correct answer: ${formatAnswerWithRandomizedLetter(q, guidedOptionOrders[q.id], q.correctIndex)}`}
                       </span>
                       {!correct && (
                         <button
@@ -1514,23 +1576,32 @@ export function LessonRoomPage({
                 <p className="text-xs font-mono text-[#D6B15A]">Item {idx + 1} · {q.ruleTested}</p>
                 <p className="text-sm text-[#F2EBDD] leading-relaxed">{q.prompt}</p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {q.options.map((opt, oi) => {
+                  {getDisplayedOptions(q, indepOptionOrders[q.id]).map((opt) => {
                     let cls = 'bg-[#111214] border-[#303034] text-[#F2EBDD] hover:border-[#A98238]';
                     if (indepSubmitted) {
-                      if (oi === q.correctIndex) cls = 'bg-[#43A779]/15 border-[#43A779] text-[#43A779] font-semibold';
-                      else if (oi === picked) cls = 'bg-[#CF6666]/15 border-[#CF6666] text-[#CF6666]';
-                    } else if (oi === picked) {
+                      if (opt.originalIndex === q.correctIndex) cls = 'bg-[#43A779]/15 border-[#43A779] text-[#43A779] font-semibold';
+                      else if (opt.originalIndex === picked) cls = 'bg-[#CF6666]/15 border-[#CF6666] text-[#CF6666]';
+                    } else if (opt.originalIndex === picked) {
                       cls = 'bg-[#D6B15A] text-[#090A0D] border-[#D6B15A] font-semibold';
                     }
                     return (
                       <button
-                        key={oi}
+                        key={`${q.id}-${opt.originalIndex}`}
                         type="button"
                         disabled={indepSubmitted}
-                        onClick={() => setIndepAnswers((p) => ({ ...p, [q.id]: oi }))}
+                        onClick={() =>
+                          setIndepAnswers((p) => ({
+                            ...p,
+                            [q.id]: toOriginalOptionIndex(
+                              indepOptionOrders[q.id],
+                              opt.displayedIndex,
+                              q.options.length
+                            ),
+                          }))
+                        }
                         className={`p-3 rounded-lg border text-left text-xs sm:text-sm cursor-pointer ${cls}`}
                       >
-                        {String.fromCharCode(65 + oi)}. {opt}
+                        {opt.letter}. {opt.text}
                       </button>
                     );
                   })}
@@ -1587,6 +1658,14 @@ export function LessonRoomPage({
               <button
                 type="button"
                 onClick={() => {
+                  const uid = getActiveStorageUid();
+                  const scope = `lesson:${lesson.id}`;
+                  const prevOrders = { ...loadOptionOrderHistory(scope, uid), ...indepOptionOrders };
+                  const nextIndepOrders = buildOptionOrderMap(lesson.independentPractice, {
+                    previousOrders: prevOrders,
+                  });
+                  saveOptionOrderHistory(nextIndepOrders, scope, uid);
+                  setIndepOptionOrders(nextIndepOrders);
                   setIndepAnswers({});
                   setIndepSubmitted(false);
                 }}
@@ -1638,23 +1717,32 @@ export function LessonRoomPage({
                 <p className="text-xs font-mono text-[#D6B15A]">Quiz Q{idx + 1}</p>
                 <p className="text-sm text-[#F2EBDD] leading-relaxed">{q.prompt}</p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {q.options.map((opt, oi) => {
+                  {getDisplayedOptions(q, quizOptionOrders[q.id]).map((opt) => {
                     let cls = 'bg-[#111214] border-[#303034] text-[#F2EBDD] hover:border-[#A98238]';
                     if (quizSubmitted) {
-                      if (oi === q.correctIndex) cls = 'bg-[#43A779]/15 border-[#43A779] text-[#43A779] font-semibold';
-                      else if (oi === picked) cls = 'bg-[#CF6666]/15 border-[#CF6666] text-[#CF6666]';
-                    } else if (oi === picked) {
+                      if (opt.originalIndex === q.correctIndex) cls = 'bg-[#43A779]/15 border-[#43A779] text-[#43A779] font-semibold';
+                      else if (opt.originalIndex === picked) cls = 'bg-[#CF6666]/15 border-[#CF6666] text-[#CF6666]';
+                    } else if (opt.originalIndex === picked) {
                       cls = 'bg-[#D6B15A] text-[#090A0D] border-[#D6B15A] font-semibold';
                     }
                     return (
                       <button
-                        key={oi}
+                        key={`${q.id}-${opt.originalIndex}`}
                         type="button"
                         disabled={quizSubmitted}
-                        onClick={() => setQuizAnswers((p) => ({ ...p, [q.id]: oi }))}
+                        onClick={() =>
+                          setQuizAnswers((p) => ({
+                            ...p,
+                            [q.id]: toOriginalOptionIndex(
+                              quizOptionOrders[q.id],
+                              opt.displayedIndex,
+                              q.options.length
+                            ),
+                          }))
+                        }
                         className={`p-3 rounded-lg border text-left text-xs sm:text-sm cursor-pointer ${cls}`}
                       >
-                        {String.fromCharCode(65 + oi)}. {opt}
+                        {opt.letter}. {opt.text}
                       </button>
                     );
                   })}
@@ -1711,6 +1799,14 @@ export function LessonRoomPage({
               <button
                 type="button"
                 onClick={() => {
+                  const uid = getActiveStorageUid();
+                  const scope = `lesson:${lesson.id}`;
+                  const prevOrders = { ...loadOptionOrderHistory(scope, uid), ...quizOptionOrders };
+                  const nextQuizOrders = buildOptionOrderMap(lesson.assessmentQuiz, {
+                    previousOrders: prevOrders,
+                  });
+                  saveOptionOrderHistory(nextQuizOrders, scope, uid);
+                  setQuizOptionOrders(nextQuizOrders);
                   setQuizAnswers({});
                   setQuizSubmitted(false);
                   setQuizResult(null);

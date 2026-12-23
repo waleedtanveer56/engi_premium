@@ -15,8 +15,17 @@ import { StaticExplanationCard } from '../components/StaticExplanationCard';
 import { getMockById, getTermPackageById } from '../content/mocks';
 import { OFFICIAL_ICAP_ECS_GUIDE } from '../content/modules';
 import { computeChecklistCompletion, getChecklistForPart } from '../services/referenceLibraryService';
-import { db, logMistakeToNotebook, recordStudyActivity } from '../storage/db';
+import { db, getActiveStorageUid, logMistakeToNotebook, recordStudyActivity } from '../storage/db';
 import type { ActiveExamSession, MCQQuestion, MockAttemptRecord } from '../types';
+import {
+  buildOptionOrderMap,
+  ensureOptionOrders,
+  formatAnswerWithRandomizedLetter,
+  getDisplayedOptions,
+  loadOptionOrderHistory,
+  saveOptionOrderHistory,
+  toOriginalOptionIndex,
+} from '../utils/mcqRandomizer';
 import {
   checkWordLimit,
   computeLocalWritingSelfCheck,
@@ -62,6 +71,15 @@ export function ExamEnginePage({
     return list;
   }, [coreData, readingData, writingData]);
 
+  const examMcqs = useMemo<MCQQuestion[]>(
+    () => [
+      ...(coreData?.grammarQuestions ?? []),
+      ...(coreData?.vocabularyQuestions ?? []),
+      ...(readingData?.part1 ?? []),
+    ],
+    [coreData, readingData]
+  );
+
   const getSectionDurationSeconds = (sec: ExamSection): number => {
     if (sec === 'core') return (coreData?.durationMinutes ?? 25) * 60;
     if (sec === 'reading') return (readingData?.durationMinutes ?? 35) * 60;
@@ -79,9 +97,10 @@ export function ExamEnginePage({
   const deadlinesRef = useRef<Partial<Record<ExamSection, number>>>({});
   deadlinesRef.current = deadlines;
 
-  // Answers state
+  // Answers & stable MCQ option orders state
   const [coreAnswers, setCoreAnswers] = useState<Record<string, number>>({});
   const [readingP1Answers, setReadingP1Answers] = useState<Record<string, number>>({});
+  const [mcqOptionOrders, setMcqOptionOrders] = useState<Record<string, number[]>>({});
   const [readingP2Orders, setReadingP2Orders] = useState<Record<string, number[]>>({});
   const [readingP3Answers, setReadingP3Answers] = useState<Record<string, 'A' | 'B' | 'C' | 'D'>>({});
   const [readingP4Answers, setReadingP4Answers] = useState<Record<string, string>>({});
@@ -110,7 +129,20 @@ export function ExamEnginePage({
     const checkRecovery = async () => {
       const saved = await db.activeExamSessions.get(examId);
       if (saved) {
-        setRecoveredSession(saved);
+        const uid = getActiveStorageUid();
+        const history = loadOptionOrderHistory(`exam:${examId}`, uid);
+        const { optionOrders, repaired } = ensureOptionOrders(examMcqs, saved.mcqOptionOrders, {
+          previousOrders: history,
+        });
+        const hydratedSession: ActiveExamSession = {
+          ...saved,
+          mcqOptionOrders: optionOrders,
+        };
+        if (repaired) {
+          db.activeExamSessions.put(hydratedSession).catch(() => {});
+          saveOptionOrderHistory(optionOrders, `exam:${examId}`, uid);
+        }
+        setRecoveredSession(hydratedSession);
         setHasSavedSession(true);
         setSection(saved.currentSection);
         setRemaining(saved.sectionRemainingSeconds);
@@ -119,6 +151,7 @@ export function ExamEnginePage({
         }
         setCoreAnswers(saved.coreAnswers);
         setReadingP1Answers(saved.readingPart1Answers);
+        setMcqOptionOrders(optionOrders);
         setReadingP2Orders(saved.readingPart2Orders);
         setReadingP3Answers(saved.readingPart3Answers);
         setReadingP4Answers(saved.readingPart4Answers);
@@ -127,7 +160,7 @@ export function ExamEnginePage({
       }
     };
     checkRecovery();
-  }, [examId]);
+  }, [examId, examMcqs]);
 
   // Persist active session (including wall-clock sectionDeadlines) to IndexedDB while running
   useEffect(() => {
@@ -140,6 +173,7 @@ export function ExamEnginePage({
       sectionDeadlines: deadlines,
       coreAnswers,
       readingPart1Answers: readingP1Answers,
+      mcqOptionOrders,
       readingPart2Orders: readingP2Orders,
       readingPart3Answers: readingP3Answers,
       readingPart4Answers: readingP4Answers,
@@ -155,6 +189,7 @@ export function ExamEnginePage({
     deadlines,
     coreAnswers,
     readingP1Answers,
+    mcqOptionOrders,
     readingP2Orders,
     readingP3Answers,
     readingP4Answers,
@@ -189,6 +224,11 @@ export function ExamEnginePage({
   const beginOrResumeExam = async () => {
     const now = Date.now();
     if (!hasSavedSession || !recoveredSession) {
+      const uid = getActiveStorageUid();
+      const prevOrders = loadOptionOrderHistory(`exam:${examId}`, uid);
+      const freshOptionOrders = buildOptionOrderMap(examMcqs, { previousOrders: prevOrders });
+      saveOptionOrderHistory(freshOptionOrders, `exam:${examId}`, uid);
+      setMcqOptionOrders(freshOptionOrders);
       startedAtRef.current = new Date(now).toISOString();
       const firstSec = availableSections[0] || 'core';
       const firstDur = getSectionDurationSeconds(firstSec);
@@ -671,9 +711,14 @@ export function ExamEnginePage({
                     <p className="text-[#A7A29A]">
                       You picked:{' '}
                       <span className="text-[#C9534F]">
-                        {pickedIdx !== undefined ? q.options[pickedIdx] : 'Unanswered'}
+                        {pickedIdx !== undefined
+                          ? formatAnswerWithRandomizedLetter(q, mcqOptionOrders[q.id], pickedIdx)
+                          : 'Unanswered'}
                       </span>{' '}
-                      · Correct: <span className="text-[#43A779]">{q.options[q.correctIndex]}</span>
+                      · Correct:{' '}
+                      <span className="text-[#43A779]">
+                        {formatAnswerWithRandomizedLetter(q, mcqOptionOrders[q.id], q.correctIndex)}
+                      </span>
                     </p>
                     {openExplainIds[q.id] && (
                       <StaticExplanationCard
@@ -864,18 +909,25 @@ export function ExamEnginePage({
                     {q.prompt}
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    {q.options.map((opt, oi) => (
+                    {getDisplayedOptions(q, mcqOptionOrders[q.id]).map((opt) => (
                       <button
-                        key={oi}
+                        key={`${q.id}-${opt.originalIndex}`}
                         type="button"
-                        onClick={() => setCoreAnswers((p) => ({ ...p, [q.id]: oi }))}
+                        onClick={() => {
+                          const originalIdx = toOriginalOptionIndex(
+                            mcqOptionOrders[q.id],
+                            opt.displayedIndex,
+                            q.options.length
+                          );
+                          setCoreAnswers((p) => ({ ...p, [q.id]: originalIdx }));
+                        }}
                         className={`p-2.5 rounded-lg border text-left text-xs font-medium cursor-pointer ${
-                          coreAnswers[q.id] === oi
+                          coreAnswers[q.id] === opt.originalIndex
                             ? 'bg-[#D6B15A] text-[#090A0D] border-[#D6B15A]'
                             : 'bg-[#18191C] border-[#303034] text-[#F2EBDD] hover:border-[#A98238]'
                         }`}
                       >
-                        {String.fromCharCode(65 + oi)}. {opt}
+                        {opt.letter}. {opt.text}
                       </button>
                     ))}
                   </div>
@@ -896,18 +948,25 @@ export function ExamEnginePage({
                     {q.prompt}
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    {q.options.map((opt, oi) => (
+                    {getDisplayedOptions(q, mcqOptionOrders[q.id]).map((opt) => (
                       <button
-                        key={oi}
+                        key={`${q.id}-${opt.originalIndex}`}
                         type="button"
-                        onClick={() => setCoreAnswers((p) => ({ ...p, [q.id]: oi }))}
+                        onClick={() => {
+                          const originalIdx = toOriginalOptionIndex(
+                            mcqOptionOrders[q.id],
+                            opt.displayedIndex,
+                            q.options.length
+                          );
+                          setCoreAnswers((p) => ({ ...p, [q.id]: originalIdx }));
+                        }}
                         className={`p-2.5 rounded-lg border text-left text-xs font-medium cursor-pointer ${
-                          coreAnswers[q.id] === oi
+                          coreAnswers[q.id] === opt.originalIndex
                             ? 'bg-[#D6B15A] text-[#090A0D] border-[#D6B15A]'
                             : 'bg-[#18191C] border-[#303034] text-[#F2EBDD] hover:border-[#A98238]'
                         }`}
                       >
-                        {String.fromCharCode(65 + oi)}. {opt}
+                        {opt.letter}. {opt.text}
                       </button>
                     ))}
                   </div>
@@ -933,18 +992,25 @@ export function ExamEnginePage({
                   {q.prompt}
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {q.options.map((opt, oi) => (
+                  {getDisplayedOptions(q, mcqOptionOrders[q.id]).map((opt) => (
                     <button
-                      key={oi}
+                      key={`${q.id}-${opt.originalIndex}`}
                       type="button"
-                      onClick={() => setReadingP1Answers((p) => ({ ...p, [q.id]: oi }))}
+                      onClick={() => {
+                        const originalIdx = toOriginalOptionIndex(
+                          mcqOptionOrders[q.id],
+                          opt.displayedIndex,
+                          q.options.length
+                        );
+                        setReadingP1Answers((p) => ({ ...p, [q.id]: originalIdx }));
+                      }}
                       className={`p-2.5 rounded-lg border text-left text-xs font-medium cursor-pointer ${
-                        readingP1Answers[q.id] === oi
+                        readingP1Answers[q.id] === opt.originalIndex
                           ? 'bg-[#D6B15A] text-[#090A0D] border-[#D6B15A]'
-                          : 'bg-[#18191C] border-[#303034] text-[#F2EBDD]'
+                          : 'bg-[#18191C] border-[#303034] text-[#F2EBDD] hover:border-[#A98238]'
                       }`}
                     >
-                      {String.fromCharCode(65 + oi)}. {opt}
+                      {opt.letter}. {opt.text}
                     </button>
                   ))}
                 </div>

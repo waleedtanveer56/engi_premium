@@ -19,7 +19,7 @@ export const LESSON_WRITING_READINESS_SUPPLEMENTS: MCQQuestion[] = [
     ],
     correctIndex: 0,
     hint: 'Check sentence start, pronoun "I", language "English", day "Tuesday", and final full stop.',
-    explanation: 'Option A capitalises "My", "I", "English", and "Tuesday" accurately and ends with a full stop.',
+    explanation: '"My study partner and I practise formal English every Tuesday evening." capitalises "My", "I", "English", and "Tuesday" accurately and ends with a full stop.',
     ruleTested: 'Capitalisation & terminal punctuation',
   },
   {
@@ -37,7 +37,7 @@ export const LESSON_WRITING_READINESS_SUPPLEMENTS: MCQQuestion[] = [
     ],
     correctIndex: 0,
     hint: 'Two independent clauses cannot be joined with only a comma.',
-    explanation: 'A semicolon + conjunctive adverb ("moreover,") joins two independent clauses properly. Option B keeps a comma splice; Option C is a fused run-on.',
+    explanation: 'A semicolon + conjunctive adverb ("moreover,") joins two independent clauses properly. The "furthermore" version keeps a comma splice, and the version with no punctuation is a fused run-on.',
     ruleTested: 'Fixing comma splices and run-on sentences',
   },
   {
@@ -279,7 +279,7 @@ export const LESSON_WRITING_READINESS_SUPPLEMENTS: MCQQuestion[] = [
     options: ['In the library', 'Because I like peace', 'At seven o’clock'],
     correctIndex: 0,
     hint: 'Match question word "Where" -> a place.',
-    explanation: '"In the library" answers "Where?" directly in three words. Option B answers "Why?" and Option C answers "When?".',
+    explanation: '"In the library" answers "Where?" directly in three words. "Because I like peace" answers "Why?" and "At seven o’clock" answers "When?".',
     ruleTested: 'Matching Wh-word: Where -> Place',
   },
   {
@@ -523,7 +523,7 @@ export const LESSON_WRITING_READINESS_SUPPLEMENTS: MCQQuestion[] = [
     ],
     correctIndex: 0,
     hint: 'Count both prompt parts ("when you prefer" + "how this club fits") and check 20–30w.',
-    explanation: 'Option A sits cleanly at 25 words, covers BOTH prompt elements, uses "because" and "Consequently,", and contains zero grammar slips.',
+    explanation: 'The 25-word response sits cleanly at 25 words, covers BOTH prompt elements, uses "because" and "Consequently,", and contains zero grammar slips.',
     ruleTested: 'Full Part 2 task coverage within word limits',
   },
   {
@@ -649,7 +649,7 @@ export const LESSON_WRITING_READINESS_SUPPLEMENTS: MCQQuestion[] = [
     ],
     correctIndex: 0,
     hint: 'Full Subject + also + Verb phrase.',
-    explanation: 'Option A integrates "also" grammatically inside a complete sentence rather than leaving fragments.',
+    explanation: '"I also hope to strengthen my time management under exam conditions." integrates "also" grammatically inside a complete sentence rather than leaving fragments.',
     ruleTested: 'Grammatical placement of "also"',
   },
   {
@@ -805,7 +805,7 @@ export const LESSON_WRITING_READINESS_SUPPLEMENTS: MCQQuestion[] = [
     ],
     correctIndex: 0,
     hint: 'Varying sentence openings ("Personally, ...", "In my experience, ...") boosts grammatical/lexical range.',
-    explanation: 'Option A opens smoothly with "Personally,", gives a nuanced answer ready for reason + example, and avoids repeating "I prefer..." three times.',
+    explanation: 'The "Personally,..." reply opens smoothly with "Personally,", gives a nuanced answer ready for reason + example, and avoids repeating "I prefer..." three times.',
     ruleTested: 'Varying openings across Part 3 answers',
   },
   {
@@ -891,7 +891,7 @@ export const LESSON_WRITING_READINESS_SUPPLEMENTS: MCQQuestion[] = [
     ],
     correctIndex: 0,
     hint: 'Cause ("Since...") + balanced contrast ("However,").',
-    explanation: 'Option A blends cause and concession cleanly with proper punctuation, whereas Option B is choppy and Option C is a comma splice.',
+    explanation: 'The "Since..., However,..." reply blends cause and concession cleanly with proper punctuation, whereas the three short sentences are choppy and the comma-joined version is a comma splice.',
     ruleTested: 'Linear cohesion in Part 3',
   },
   {
@@ -979,7 +979,7 @@ export const LESSON_WRITING_READINESS_SUPPLEMENTS: MCQQuestion[] = [
     ],
     correctIndex: 0,
     hint: 'Join logically with "Because..." rather than comma splices or double conjunctions.',
-    explanation: 'Option A integrates cause and result cleanly in one natural complex sentence without comma splices or conflicting linkers.',
+    explanation: '"Because the hall is small and noisy, trainees often struggle to hear the speaker clearly." integrates cause and result cleanly in one natural complex sentence without comma splices or conflicting linkers.',
     ruleTested: 'Combining choppy clauses cleanly',
   },
   {
@@ -1051,7 +1051,7 @@ export const LESSON_WRITING_READINESS_SUPPLEMENTS: MCQQuestion[] = [
     ],
     correctIndex: 0,
     hint: 'Never pair "Although" with "but", and never put a clause right after "Despite".',
-    explanation: 'Option A blends "While..." + Subject + Verb with polite "I would be grateful if... could..." accurately.',
+    explanation: '"While I appreciate the need to control costs, I would be grateful if existing members could retain Sunday study access." blends "While..." + Subject + Verb with polite "I would be grateful if... could..." accurately.',
     ruleTested: 'Concession + conditional request accuracy',
   },
   {
@@ -1545,7 +1545,7 @@ export const LESSON_WRITING_READINESS_SUPPLEMENTS: MCQQuestion[] = [
     ],
     correctIndex: 0,
     hint: 'Indirect questions use "whether + Subject + Verb", never inverted "will replays...".',
-    explanation: 'Option A maintains polite indirect word order ("whether recorded replays will remain...") after "Could you kindly clarify".',
+    explanation: '"Could you kindly clarify whether recorded replays will remain accessible for more than forty-eight hours?" maintains polite indirect word order ("whether recorded replays will remain...") after "Could you kindly clarify".',
     ruleTested: 'Indirect question accuracy in Email 2',
   },
   {
@@ -1563,7 +1563,7 @@ export const LESSON_WRITING_READINESS_SUPPLEMENTS: MCQQuestion[] = [
     ],
     correctIndex: 0,
     hint: 'Check BOTH formal tone and "look forward to + -ing".',
-    explanation: 'Option A uses polite formal appreciation and accurate gerund grammar ("look forward to hearing").',
+    explanation: '"Thank you for your time and consideration. I look forward to hearing from you." uses polite formal appreciation and accurate gerund grammar ("look forward to hearing").',
     ruleTested: 'Formal closing accuracy',
   },
   {
@@ -1709,7 +1709,7 @@ export const LESSON_WRITING_READINESS_SUPPLEMENTS: MCQQuestion[] = [
     ],
     correctIndex: 0,
     hint: 'Look for clear contrast across greeting, contractions, and phrasing.',
-    explanation: 'Option A immediately signals casual friend conversation in Email 1 and poised formal correspondence in Email 2.',
+    explanation: 'The pair using "Hi Sara, Did you see..." and "Dear Sir or Madam, I am writing..." immediately signals casual friend conversation in Email 1 and poised formal correspondence in Email 2.',
     ruleTested: 'Opening register contrast',
   },
   {

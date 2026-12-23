@@ -17,6 +17,14 @@ import { ThemeToggle } from '../components/ThemeToggle';
 import { WhatsAppChannelCard } from '../components/WhatsAppChannelCard';
 import { YouTubeChannelCard } from '../components/YouTubeChannelCard';
 import { MODULES, OFFICIAL_ICAP_ECS_GUIDE } from '../content/modules';
+import {
+  createOptionOrder,
+  formatAnswerWithRandomizedLetter,
+  getDisplayedOptions,
+  loadOptionOrderHistory,
+  saveOptionOrderHistory,
+  toOriginalOptionIndex,
+} from '../utils/mcqRandomizer';
 
 interface Props {
   isAuthenticated: boolean;
@@ -25,6 +33,7 @@ interface Props {
 }
 
 const SAMPLE_MCQ = {
+  id: 'landing-sample-despite',
   prompt: '___ the unexpected venue change, attendance at Saturday’s briefing remained strong.',
   options: ['Although', 'Despite', 'However'],
   correctIndex: 1,
@@ -53,6 +62,14 @@ const FAQS = [
 
 export function LandingPage({ isAuthenticated, onSignIn, onOpenApp }: Props) {
   const [samplePicked, setSamplePicked] = useState<number | null>(null);
+  const [sampleOptionOrder] = useState<number[]>(() => {
+    const prev = loadOptionOrderHistory('landing');
+    const next = createOptionOrder(SAMPLE_MCQ.options.length, {
+      previousOrder: prev[SAMPLE_MCQ.id],
+    });
+    saveOptionOrderHistory({ [SAMPLE_MCQ.id]: next }, 'landing');
+    return next;
+  });
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
   const handlePrimaryAction = isAuthenticated ? onOpenApp : onSignIn;
@@ -322,9 +339,9 @@ export function LandingPage({ isAuthenticated, onSignIn, onOpenApp }: Props) {
               {SAMPLE_MCQ.prompt}
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              {SAMPLE_MCQ.options.map((opt, idx) => {
-                const isSelected = samplePicked === idx;
-                const isCorrect = idx === SAMPLE_MCQ.correctIndex;
+              {getDisplayedOptions(SAMPLE_MCQ, sampleOptionOrder).map((opt) => {
+                const isSelected = samplePicked === opt.originalIndex;
+                const isCorrect = opt.originalIndex === SAMPLE_MCQ.correctIndex;
                 let style = 'bg-[#111214] border-[#303034] text-[#F2EBDD] hover:border-[#A98238]';
                 if (samplePicked !== null) {
                   if (isCorrect) style = 'bg-[#43A779]/15 border-[#43A779] text-[#43A779]';
@@ -332,16 +349,24 @@ export function LandingPage({ isAuthenticated, onSignIn, onOpenApp }: Props) {
                 }
                 return (
                   <button
-                    key={opt}
+                    key={`${SAMPLE_MCQ.id}-${opt.originalIndex}`}
                     type="button"
                     aria-pressed={isSelected}
-                    onClick={() => setSamplePicked(idx)}
+                    onClick={() =>
+                      setSamplePicked(
+                        toOriginalOptionIndex(
+                          sampleOptionOrder,
+                          opt.displayedIndex,
+                          SAMPLE_MCQ.options.length
+                        )
+                      )
+                    }
                     className={`py-3 px-4 rounded-xl border text-sm font-medium text-left transition-colors cursor-pointer ${style}`}
                   >
                     <span className="font-mono text-xs mr-2 opacity-75">
-                      {String.fromCharCode(65 + idx)}.
+                      {opt.letter}.
                     </span>
-                    {opt}
+                    {opt.text}
                   </button>
                 );
               })}
@@ -350,8 +375,8 @@ export function LandingPage({ isAuthenticated, onSignIn, onOpenApp }: Props) {
               <div className="rounded-xl bg-[#111214] border border-[#303034] p-4 text-xs space-y-1.5">
                 <p className={samplePicked === SAMPLE_MCQ.correctIndex ? 'text-[#43A779] font-semibold' : 'text-[#CF6666] font-semibold'}>
                   {samplePicked === SAMPLE_MCQ.correctIndex
-                    ? 'Correct! You spotted the noun-phrase clue immediately.'
-                    : 'Not quite — check whether a verb follows the blank.'}
+                    ? `Correct (${formatAnswerWithRandomizedLetter(SAMPLE_MCQ, sampleOptionOrder, SAMPLE_MCQ.correctIndex)})! You spotted the noun-phrase clue immediately.`
+                    : `Not quite — correct answer is ${formatAnswerWithRandomizedLetter(SAMPLE_MCQ, sampleOptionOrder, SAMPLE_MCQ.correctIndex)}. Check whether a verb follows the blank.`}
                 </p>
                 <p className="text-[#A7A29A] leading-relaxed">{SAMPLE_MCQ.explanation}</p>
               </div>

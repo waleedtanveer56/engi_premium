@@ -303,8 +303,8 @@ export const CORE_GRAMMAR_BANK: MCQQuestion[] = [
       'The seminar started late, many students were able to arrive on time.',
     ],
     correctIndex: 1,
-    hint: 'Option A is a dependent clause only; Option C joins two clauses with just a comma.',
-    explanation: 'Option B properly joins two independent clauses using a comma plus the coordinating conjunction "so".',
+    hint: 'One choice is a dependent clause fragment only; another joins two independent clauses with just a comma.',
+    explanation: '"The seminar started late, so many students were able to arrive on time." properly joins two independent clauses using a comma plus the coordinating conjunction "so".',
     ruleTested: 'Avoiding sentence fragments and comma splices',
   },
   {
@@ -3608,7 +3608,7 @@ export const STRATEGY_AND_SKILLS_MCQ_BANK: MCQQuestion[] = [
       'Because of many reasons that are very important in my life and career as a student who studies every day...',
     ],
     correctIndex: 0,
-    explanation: 'Option A is directly on topic, grammatically complete, and crisp—leaving room for one linked second sentence inside 20–30 words.',
+    explanation: '"I joined the club to improve my business reading speed and discuss financial articles with peers." is directly on topic, grammatically complete, and crisp—leaving room for one linked second sentence inside 20–30 words.',
     ruleTested: 'Writing Part 2 precision & word limit',
   },
   {

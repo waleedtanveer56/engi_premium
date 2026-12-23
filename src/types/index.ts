@@ -352,6 +352,7 @@ export interface ActiveExamSession {
   sectionDeadlines?: Partial<Record<'core' | 'reading' | 'writing', number>>;
   coreAnswers: Record<string, number>;
   readingPart1Answers: Record<string, number>;
+  mcqOptionOrders?: Record<string, number[]>;
   readingPart2Orders: Record<string, number[]>;
   readingPart3Answers: Record<string, 'A' | 'B' | 'C' | 'D'>;
   readingPart4Answers: Record<string, string>;

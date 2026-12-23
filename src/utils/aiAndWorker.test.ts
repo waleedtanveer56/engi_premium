@@ -218,6 +218,37 @@ describe('AI-Free Cloudflare Worker / Express API Handler', () => {
     assert.equal(ytRes.status, 200);
     assert.equal(((await ytRes.json()) as { source: string }).source, 'bundled_metadata_manifest');
   });
+
+  it('matches GET /api/admin/allowlist?q= against student fullName even when not in email', async () => {
+    const { token, baseEnv } = await createTestAuthFixture('admin@example.com');
+    const adminEnv: WorkerApiEnv = {
+      ...baseEnv,
+      ADMIN_EMAILS: 'admin@example.com',
+    };
+    await adminEnv.APPROVED_STUDENTS_KV!.put(
+      'approved:candidate99@example.com',
+      JSON.stringify({
+        email: 'candidate99@example.com',
+        fullName: 'Zainab Tariq',
+        status: 'approved',
+        addedBy: 'admin@example.com',
+        addedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      })
+    );
+
+    const res = await handleApiRequest(
+      new Request('https://engi.example.com/api/admin/allowlist?q=zainab', {
+        headers: { authorization: `Bearer ${token}` },
+      }),
+      adminEnv
+    );
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { total: number; entries: Array<{ email: string; fullName?: string }> };
+    assert.equal(body.total, 1);
+    assert.equal(body.entries[0].email, 'candidate99@example.com');
+    assert.equal(body.entries[0].fullName, 'Zainab Tariq');
+  });
 });
 
 describe('Knowledge Base Search & Content Structure', () => {

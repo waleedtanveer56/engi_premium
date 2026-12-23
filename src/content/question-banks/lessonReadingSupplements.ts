@@ -493,7 +493,7 @@ export const LESSON_READING_SUPPLEMENTS: MCQQuestion[] = [
     ],
     correctIndex: 0,
     hint: 'Track lexical rename: "clog the three narrow bridges" -> "this congestion" + "all three crossings".',
-    explanation: 'Option A echoes BOTH "clog" ("this congestion") and "three bridges" ("all three crossings") while moving cleanly from problem to action.',
+    explanation: 'The bus-lanes sentence echoes BOTH "clog" ("this congestion") and "three bridges" ("all three crossings") while moving cleanly from problem to action.',
     ruleTested: 'Lexical synonym chain cohesion',
   },
   {
@@ -1085,7 +1085,7 @@ export const LESSON_READING_SUPPLEMENTS: MCQQuestion[] = [
     ],
     correctIndex: 0,
     hint: 'Compare "single rigid rule fails in both" with "one-size-fits-all policies struggle".',
-    explanation: 'Option A accurately captures the contrast between two different settings requiring tailored approaches.',
+    explanation: '"Why one-size-fits-all policies struggle across diverse settings" accurately captures the contrast between two different settings requiring tailored approaches.',
     ruleTested: 'Paraphrased main idea heading match',
   },
   {

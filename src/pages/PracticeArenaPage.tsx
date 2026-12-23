@@ -29,10 +29,18 @@ import {
   READING_PART4_TASKS,
 } from '../content/question-banks/readingTasks';
 import { useSpeechSynthesis } from '../hooks/useSpeechSynthesis';
-import { db, logMistakeToNotebook, recordStudyActivity } from '../storage/db';
+import { db, getActiveStorageUid, logMistakeToNotebook, recordStudyActivity } from '../storage/db';
 import { getStudentProfile } from '../storage/preferences';
 import type { DifficultyLevel, MCQQuestion } from '../types';
 import { getLocalDateKey } from '../utils/date';
+import {
+  buildOptionOrderMap,
+  formatAnswerWithRandomizedLetter,
+  getDisplayedOptions,
+  loadOptionOrderHistory,
+  saveOptionOrderHistory,
+  toOriginalOptionIndex,
+} from '../utils/mcqRandomizer';
 import {
   fisherYatesShuffle,
   formatDuration,
@@ -93,6 +101,7 @@ export function PracticeArenaPage({
 
   // Active MCQ drill state
   const [activeQuestions, setActiveQuestions] = useState<MCQQuestion[] | null>(null);
+  const [optionOrders, setOptionOrders] = useState<Record<string, number[]>>({});
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [submitted, setSubmitted] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
@@ -263,7 +272,13 @@ export function PracticeArenaPage({
       }
     }
 
+    const uid = getActiveStorageUid();
+    const prevOrders = loadOptionOrderHistory('practice', uid);
+    const freshOrders = buildOptionOrderMap(selectedQuestions, { previousOrders: prevOrders });
+    saveOptionOrderHistory(freshOrders, 'practice', uid);
+
     setActiveQuestions(selectedQuestions);
+    setOptionOrders(freshOrders);
     setAnswers({});
     setSubmitted(false);
     setExpandedExplainMap({});
@@ -704,23 +719,32 @@ export function PracticeArenaPage({
                   </div>
                   <p className="text-sm text-[#F2EBDD] leading-relaxed">{q.prompt}</p>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    {q.options.map((opt, oi) => {
+                    {getDisplayedOptions(q, optionOrders[q.id]).map((opt) => {
                       let cls = 'bg-[#111214] border-[#303034] text-[#F2EBDD] hover:border-[#A98238]';
                       if (submitted) {
-                        if (oi === q.correctIndex) cls = 'bg-[#43A779]/15 border-[#43A779] text-[#43A779] font-semibold';
-                        else if (oi === picked) cls = 'bg-[#CF6666]/15 border-[#CF6666] text-[#CF6666]';
-                      } else if (oi === picked) {
+                        if (opt.originalIndex === q.correctIndex) cls = 'bg-[#43A779]/15 border-[#43A779] text-[#43A779] font-semibold';
+                        else if (opt.originalIndex === picked) cls = 'bg-[#CF6666]/15 border-[#CF6666] text-[#CF6666]';
+                      } else if (opt.originalIndex === picked) {
                         cls = 'bg-[#D6B15A] text-[#090A0D] border-[#D6B15A] font-semibold';
                       }
                       return (
                         <button
-                          key={oi}
+                          key={`${q.id}-${opt.originalIndex}`}
                           type="button"
                           disabled={submitted}
-                          onClick={() => setAnswers((p) => ({ ...p, [q.id]: oi }))}
+                          onClick={() =>
+                            setAnswers((p) => ({
+                              ...p,
+                              [q.id]: toOriginalOptionIndex(
+                                optionOrders[q.id],
+                                opt.displayedIndex,
+                                q.options.length
+                              ),
+                            }))
+                          }
                           className={`p-3 rounded-lg border text-left text-xs sm:text-sm cursor-pointer ${cls}`}
                         >
-                          {String.fromCharCode(65 + oi)}. {opt}
+                          {opt.letter}. {opt.text}
                         </button>
                       );
                     })}
@@ -731,7 +755,9 @@ export function PracticeArenaPage({
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className={`inline-flex items-center gap-1.5 font-semibold ${isWrong ? 'text-[#CF6666]' : 'text-[#43A779]'}`}>
                             {isWrong ? <XCircle className="w-3.5 h-3.5" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
-                            {isWrong ? `Correct Answer: ${q.options[q.correctIndex]}` : 'Correct'}
+                            {isWrong
+                              ? `Correct Answer: ${formatAnswerWithRandomizedLetter(q, optionOrders[q.id], q.correctIndex)}`
+                              : 'Correct'}
                           </span>
                           {isWrong && (
                             <button

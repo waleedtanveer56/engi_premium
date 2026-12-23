@@ -1,7 +1,15 @@
 import { CheckCircle2, HelpCircle, RotateCcw, XCircle } from 'lucide-react';
 import { useState } from 'react';
-import { logMistakeToNotebook, recordStudyActivity } from '../storage/db';
+import { getActiveStorageUid, logMistakeToNotebook, recordStudyActivity } from '../storage/db';
 import type { MCQQuestion } from '../types';
+import {
+  buildOptionOrderMap,
+  formatAnswerWithRandomizedLetter,
+  getDisplayedOptions,
+  loadOptionOrderHistory,
+  saveOptionOrderHistory,
+  toOriginalOptionIndex,
+} from '../utils/mcqRandomizer';
 import {
   READING_PART1_SET_SIZE,
   calculateElapsedMinutes,
@@ -24,6 +32,13 @@ export function ReadingPart1Widget({ items, lessonId = 19 }: Props) {
   const [setStartTimes, setSetStartTimes] = useState<Record<number, number>>(() => ({
     0: Date.now(),
   }));
+  const [optionOrders, setOptionOrders] = useState<Record<string, number[]>>(() => {
+    const uid = getActiveStorageUid();
+    const prev = loadOptionOrderHistory(`reading-p1:${lessonId}`, uid);
+    const next = buildOptionOrderMap(items, { previousOrders: prev });
+    saveOptionOrderHistory(next, `reading-p1:${lessonId}`, uid);
+    return next;
+  });
 
   if (items.length === 0) {
     return (
@@ -79,10 +94,17 @@ export function ReadingPart1Widget({ items, lessonId = 19 }: Props) {
   };
 
   const handleResetSet = () => {
-    setAnswers((prev) => clearReadingPart1SetAnswers(prev, currentItems));
-    setSubmittedBySet((prev) => ({ ...prev, [setIdx]: false }));
-    setLoggedBySet((prev) => ({ ...prev, [setIdx]: false }));
-    setSetStartTimes((prev) => ({ ...prev, [setIdx]: Date.now() }));
+    const uid = getActiveStorageUid();
+    const prev = loadOptionOrderHistory(`reading-p1:${lessonId}`, uid);
+    const reshuffled = buildOptionOrderMap(currentItems, {
+      previousOrders: { ...prev, ...optionOrders },
+    });
+    saveOptionOrderHistory(reshuffled, `reading-p1:${lessonId}`, uid);
+    setOptionOrders((curr) => ({ ...curr, ...reshuffled }));
+    setAnswers((prevAns) => clearReadingPart1SetAnswers(prevAns, currentItems));
+    setSubmittedBySet((prevSub) => ({ ...prevSub, [setIdx]: false }));
+    setLoggedBySet((prevLog) => ({ ...prevLog, [setIdx]: false }));
+    setSetStartTimes((prevTimes) => ({ ...prevTimes, [setIdx]: Date.now() }));
   };
 
   return (
@@ -155,27 +177,36 @@ export function ReadingPart1Widget({ items, lessonId = 19 }: Props) {
               <p className="text-sm text-[#F2EBDD] leading-relaxed">{q.prompt}</p>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                {q.options.map((opt, oi) => {
+                {getDisplayedOptions(q, optionOrders[q.id]).map((opt) => {
                   let cls =
                     'bg-[#18191C] border-[#303034] text-[#F2EBDD] hover:border-[#A98238]';
                   if (isSubmitted) {
-                    if (oi === q.correctIndex) {
+                    if (opt.originalIndex === q.correctIndex) {
                       cls = 'bg-[#43A779]/15 border-[#43A779] text-[#43A779] font-semibold';
-                    } else if (oi === picked) {
+                    } else if (opt.originalIndex === picked) {
                       cls = 'bg-[#CF6666]/15 border-[#CF6666] text-[#CF6666]';
                     }
-                  } else if (picked === oi) {
+                  } else if (picked === opt.originalIndex) {
                     cls = 'bg-[#D6B15A] text-[#090A0D] border-[#D6B15A] font-semibold';
                   }
                   return (
                     <button
-                      key={oi}
+                      key={`${q.id}-${opt.originalIndex}`}
                       type="button"
                       disabled={isSubmitted}
-                      onClick={() => handleSelect(q.id, oi)}
+                      onClick={() =>
+                        handleSelect(
+                          q.id,
+                          toOriginalOptionIndex(
+                            optionOrders[q.id],
+                            opt.displayedIndex,
+                            q.options.length
+                          )
+                        )
+                      }
                       className={`p-3 rounded-lg border text-left text-xs sm:text-sm transition-colors cursor-pointer ${cls}`}
                     >
-                      {String.fromCharCode(65 + oi)}. {opt}
+                      {opt.letter}. {opt.text}
                     </button>
                   );
                 })}
@@ -184,7 +215,7 @@ export function ReadingPart1Widget({ items, lessonId = 19 }: Props) {
               {isSubmitted && (
                 <div className="bg-[#18191C] border border-[#303034] rounded-lg p-3 text-xs space-y-1">
                   <p className="text-[#E8D19A] font-semibold">
-                    Answer: {q.options[q.correctIndex]} ({q.ruleTested})
+                    Answer: {formatAnswerWithRandomizedLetter(q, optionOrders[q.id], q.correctIndex)} ({q.ruleTested})
                   </p>
                   <p className="text-[#F2EBDD] leading-relaxed">{q.explanation}</p>
                 </div>
