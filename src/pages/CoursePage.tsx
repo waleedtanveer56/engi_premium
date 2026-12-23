@@ -11,9 +11,8 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { ALL_LESSONS } from '../content/lessons';
 import { MODULES, OFFICIAL_ICAP_ECS_GUIDE, REVISION_CARDS } from '../content/modules';
-import { VOCABULARY_ENTRIES } from '../content/vocabulary';
+import { getProtectedLessons, getProtectedVocabulary } from '../services/protectedContentStore';
 import type { VocabularyLaunchOptions } from '../App';
 import { db } from '../storage/db';
 import type { BookmarkRecord, LessonProgressRecord } from '../types';
@@ -51,7 +50,7 @@ export function CoursePage({ onOpenLesson, onOpenVocabulary }: Props) {
   const filteredModules = useMemo(() => {
     const q = search.trim().toLowerCase();
     return MODULES.filter((m) => moduleFilter === 'all' || m.id === moduleFilter).map((mod) => {
-      const lessons = ALL_LESSONS.filter((l) => l.moduleId === mod.id).filter((l) => {
+      const lessons = getProtectedLessons().filter((l) => l.moduleId === mod.id).filter((l) => {
         if (!q) return true;
         return (
           l.title.toLowerCase().includes(q) ||
@@ -169,7 +168,7 @@ export function CoursePage({ onOpenLesson, onOpenVocabulary }: Props) {
                             onClick={() => onOpenVocabulary({ tab: 'browse' })}
                             className="px-3 py-1.5 rounded-lg bg-[#D6B15A] text-[#090A0D] text-xs font-semibold hover:bg-[#E8D19A] transition-colors cursor-pointer"
                           >
-                            Open {VOCABULARY_ENTRIES.length.toLocaleString()}-Word Library
+                            Open {getProtectedVocabulary().length.toLocaleString()}-Word Library
                           </button>
                           <button
                             type="button"
@@ -271,7 +270,7 @@ export function CoursePage({ onOpenLesson, onOpenVocabulary }: Props) {
                   Spaced Vocabulary Revision
                 </p>
                 <p className="text-sm text-[#F2EBDD] font-medium mt-0.5">
-                  Practise {VOCABULARY_ENTRIES.length.toLocaleString()} ICAP ECS vocabulary entries with British IPA, collocations, and 10 exam drill formats.
+                  Practise {getProtectedVocabulary().length.toLocaleString()} ICAP ECS vocabulary entries with British IPA, collocations, and 10 exam drill formats.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2 shrink-0">

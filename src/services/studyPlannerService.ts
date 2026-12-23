@@ -1,5 +1,5 @@
-import { ALL_LESSONS } from '../content/lessons';
 import { EIGHT_WEEK_PLAN } from '../content/modules';
+import { getProtectedLessons } from './protectedContentStore';
 import type { DiagnosticReportData } from '../storage/preferences';
 import type {
   ErrorRecord,
@@ -154,7 +154,7 @@ export function generateStudyRecommendations(input: StudyPlannerInput): StudyPla
     const priority = grammarAccuracy < 60 ? 'high' : 'medium';
     const targetGrammarLesson = findWeakLessonForSkill('grammar', 5);
     pushLesson(targetGrammarLesson);
-    const targetLessonMeta = ALL_LESSONS.find((l) => l.id === targetGrammarLesson);
+    const targetLessonMeta = getProtectedLessons().find((l) => l.id === targetGrammarLesson);
     recommendations.push({
       id: 'rec-weak-grammar',
       priority,
@@ -320,7 +320,7 @@ export function generateStudyRecommendations(input: StudyPlannerInput): StudyPla
   // Rule 4: Next unmastered lesson in active 8-week schedule
   const nextLessonId = activeWeekObj.lessonIds.find((id) => !masteredSet.has(id));
   if (nextLessonId !== undefined) {
-    const nextLesson = ALL_LESSONS.find((l) => l.id === nextLessonId);
+    const nextLesson = getProtectedLessons().find((l) => l.id === nextLessonId);
     pushLesson(nextLessonId);
     recommendations.push({
       id: `rec-next-lesson-${nextLessonId}`,
@@ -464,7 +464,7 @@ export function generateStudyRecommendations(input: StudyPlannerInput): StudyPla
       readingAccuracy,
       unresolvedErrors: unresolvedErrors.length,
       completedLessons: masteredSet.size,
-      totalLessons: ALL_LESSONS.length,
+      totalLessons: getProtectedLessons().length || 34,
       completedMocks: fullMocksDone,
       writingDraftsCount: writingCount,
       activeWeek: activeWeekObj.week,

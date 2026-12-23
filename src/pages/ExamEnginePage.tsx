@@ -12,7 +12,10 @@ import { LongTextMatchWidget } from '../components/LongTextMatchWidget';
 import { OpinionMatchWidget } from '../components/OpinionMatchWidget';
 import { SentenceOrderWidget } from '../components/SentenceOrderWidget';
 import { StaticExplanationCard } from '../components/StaticExplanationCard';
-import { getMockById, getTermPackageById } from '../content/mocks';
+import {
+  getProtectedMockById,
+  getProtectedTermPackageById,
+} from '../services/protectedContentStore';
 import { OFFICIAL_ICAP_ECS_GUIDE } from '../content/modules';
 import { computeChecklistCompletion, getChecklistForPart } from '../services/referenceLibraryService';
 import { db, getActiveStorageUid, logMistakeToNotebook, recordStudyActivity } from '../storage/db';
@@ -55,8 +58,8 @@ export function ExamEnginePage({
   onOpenWritingWorkshop,
   onOpenKnowledgeBase,
 }: Props) {
-  const fullMock = useMemo(() => getMockById(examId), [examId]);
-  const termPkg = useMemo(() => getTermPackageById(examId), [examId]);
+  const fullMock = useMemo(() => getProtectedMockById(examId), [examId]);
+  const termPkg = useMemo(() => getProtectedTermPackageById(examId), [examId]);
 
   const examTitle = fullMock?.title || termPkg?.title || 'Timed ICAP ECS Assessment';
   const coreData = fullMock?.core || termPkg?.core;

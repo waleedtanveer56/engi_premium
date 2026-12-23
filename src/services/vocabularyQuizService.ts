@@ -6,7 +6,7 @@ import type {
   VocabularyPracticePool,
   VocabularyProgressRecord,
 } from '../types';
-import { VOCABULARY_ENTRIES } from '../content/vocabulary';
+import { getProtectedVocabulary } from './protectedContentStore';
 import {
   getEffectiveWordStatus,
   isWordDifficult,
@@ -684,7 +684,7 @@ export function getEligibleVocabularyPool(options: {
 export function buildVocabularyPracticeSession(
   options: VocabularyQuizBuildOptions
 ): VocabularyQuizBuildResult {
-  const allEntries = options.entries ?? VOCABULARY_ENTRIES;
+  const allEntries = options.entries ?? getProtectedVocabulary();
   const rng = createRng(options.seed);
   const { eligible, fallbackNotice } = getEligibleVocabularyPool({
     entries: allEntries,

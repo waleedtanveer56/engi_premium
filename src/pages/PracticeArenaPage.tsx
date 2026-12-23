@@ -17,17 +17,9 @@ import { OpinionMatchWidget } from '../components/OpinionMatchWidget';
 import { SentenceOrderWidget } from '../components/SentenceOrderWidget';
 import { StaticExplanationCard } from '../components/StaticExplanationCard';
 import {
-  ALL_MCQ_BANK,
-  CORE_GRAMMAR_BANK,
-  CORE_VOCABULARY_BANK,
-} from '../content/question-banks/coreQuestionBank';
-import { VOCABULARY_ENTRIES } from '../content/vocabulary';
-import {
-  READING_PART1_BANK,
-  READING_PART2_TASKS,
-  READING_PART3_TASKS,
-  READING_PART4_TASKS,
-} from '../content/question-banks/readingTasks';
+  getProtectedQuestionBanks,
+  getProtectedVocabulary,
+} from '../services/protectedContentStore';
 import { useSpeechSynthesis } from '../hooks/useSpeechSynthesis';
 import { db, getActiveStorageUid, logMistakeToNotebook, recordStudyActivity } from '../storage/db';
 import { getStudentProfile } from '../storage/preferences';
@@ -125,7 +117,25 @@ export function PracticeArenaPage({
     return () => clearTimeout(t);
   }, [secondsLeft, submitted, activeQuestions]);
 
-  const fullMcqPool = useMemo(() => [...ALL_MCQ_BANK, ...READING_PART1_BANK], []);
+  const qb = getProtectedQuestionBanks();
+  const CORE_GRAMMAR_BANK = qb.coreGrammar;
+  const CORE_VOCABULARY_BANK = qb.coreVocabulary;
+  const ALL_MCQ_BANK = useMemo(
+    () => [
+      ...qb.coreGrammar,
+      ...qb.coreVocabulary,
+      ...qb.diagnostic,
+      ...qb.strategyAndSkills,
+    ],
+    [qb]
+  );
+  const READING_PART1_BANK = qb.readingPart1;
+  const READING_PART2_TASKS = qb.readingPart2;
+  const READING_PART3_TASKS = qb.readingPart3;
+  const READING_PART4_TASKS = qb.readingPart4;
+  const VOCABULARY_ENTRIES = getProtectedVocabulary();
+
+  const fullMcqPool = useMemo(() => [...ALL_MCQ_BANK, ...READING_PART1_BANK], [ALL_MCQ_BANK, READING_PART1_BANK]);
   const languageMcqPool = useMemo(
     () => fullMcqPool.filter((q) => q.lessonId !== 1),
     [fullMcqPool]

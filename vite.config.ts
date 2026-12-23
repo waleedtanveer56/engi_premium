@@ -49,6 +49,7 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globIgnores: ['**/assets/aistudio/**', '**/*.pdf'],
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//, /^\/assets\/aistudio\//, /^\/@vite\//, /^\/@react-refresh/, /^\/node_modules\//],
           runtimeCaching: [

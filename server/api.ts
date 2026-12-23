@@ -1,5 +1,19 @@
 import firebaseConfig from '../firebase-applet-config.json';
 import {
+  ADMIN_REAUTH_MAX_AGE_SECONDS,
+  extractProofHeaders,
+  generateEnrollmentCode,
+  generateSecureNonce,
+  hashEnrollmentCode,
+  sha256Hex,
+} from '../src/utils/deviceProof.ts';
+import {
+  getProtectedCourseBundle,
+  getProtectedLessonById,
+  getProtectedLessonsSummary,
+  getProtectedMockOrTermById,
+} from './courseContent.ts';
+import {
   extractBearerToken,
   FirebaseTokenVerificationError,
   normalizeEmail,
@@ -7,6 +21,13 @@ import {
   type FirebaseJwtClaims,
   type VerifyFirebaseTokenOptions,
 } from './firebaseJwt.ts';
+import type {
+  DeviceAuditEntry,
+  DurableObjectNamespaceLike,
+  PublicDeviceSummary,
+} from './studentDeviceDO.ts';
+
+export type DeviceEnforcementMode = 'off' | 'observe' | 'enforce';
 
 export interface KVNamespaceLike {
   get(key: string): Promise<string | null>;
@@ -19,14 +40,28 @@ export interface KVNamespaceLike {
   }>;
 }
 
+export interface R2ObjectBodyLike {
+  body: ReadableStream<Uint8Array> | BodyInit | null;
+  httpMetadata?: {
+    contentType?: string;
+  };
+}
+
+export interface R2BucketLike {
+  get(key: string): Promise<R2ObjectBodyLike | null>;
+}
+
 export interface WorkerApiEnv {
   NODE_ENV?: string;
   ENGI_LICENCE_SECRET?: string;
   YOUTUBE_API_KEY?: string;
   FIREBASE_PROJECT_ID?: string;
   ADMIN_EMAILS?: string;
-  ADMIN_API_SECRET?: string;
+  DEVICE_ENFORCEMENT_MODE?: string;
+  REQUIRE_ENROLLMENT_CODE?: string;
   APPROVED_STUDENTS_KV?: KVNamespaceLike;
+  STUDENT_DEVICE_DO?: DurableObjectNamespaceLike;
+  PRIVATE_RESOURCES_R2?: R2BucketLike;
   /** Optional test/override options for deterministic JWT verification tests */
   tokenVerifierOptions?: Partial<VerifyFirebaseTokenOptions>;
 }
@@ -51,6 +86,21 @@ export interface AuthenticatedStudentContext {
   approvalRecord: ApprovedEmailRecord | null;
 }
 
+export interface DeviceVerifiedContext extends AuthenticatedStudentContext {
+  deviceSummary: PublicDeviceSummary | null;
+  enforcementMode: DeviceEnforcementMode;
+  deviceVerificationStatus: 'verified' | 'enrollment_pending' | 'enforcement_off';
+}
+
+interface PendingPreUidCodeRecord {
+  email: string;
+  codeHash: string;
+  codeSalt: string;
+  expiresAtMs: number;
+  issuedBy: string;
+  issuedAt: string;
+}
+
 interface YouTubeCacheEntry {
   fetchedAt: number;
   payload: unknown;
@@ -58,12 +108,14 @@ interface YouTubeCacheEntry {
 
 const youtubePlaylistCache = new Map<string, YouTubeCacheEntry>();
 const YT_CACHE_TTL_MS = 30 * 60 * 1000;
-const DEMO_ACCESS_CODES = ['ENGI-DEMO-2026', 'ICAP-ECS-TRIAL', 'ENGI-PREVIEW'];
+const MAX_JSON_BODY_BYTES = 1024 * 1024;
 
 const APPROVED_KEY_PREFIX = 'approved:';
 const DISABLED_EMAIL_PREFIX = 'disabled_email:';
 const DISABLED_UID_PREFIX = 'disabled_uid:';
 const ADMIN_ROLE_PREFIX = 'admin_role:';
+const UID_BY_EMAIL_PREFIX = 'uid_by_email:';
+const PENDING_CODE_PREFIX = 'pending_enroll_code:';
 
 export const PRIVATE_RESOURCE_CATALOG = [
   {
@@ -110,6 +162,20 @@ export const PRIVATE_RESOURCE_CATALOG = [
   },
 ] as const;
 
+export function resolveDeviceEnforcementMode(env: WorkerApiEnv): DeviceEnforcementMode {
+  const raw = (env.DEVICE_ENFORCEMENT_MODE || 'observe').trim().toLowerCase();
+  if (raw === 'off') return 'off';
+  if (raw === 'enforce') return 'enforce';
+  return 'observe';
+}
+
+export function resolveRequireEnrollmentCode(env: WorkerApiEnv): boolean {
+  const raw = (env.REQUIRE_ENROLLMENT_CODE || '').trim().toLowerCase();
+  if (raw === 'true' || raw === '1') return true;
+  if (raw === 'false' || raw === '0') return false;
+  return resolveDeviceEnforcementMode(env) === 'enforce';
+}
+
 export function jsonResponse(
   body: unknown,
   status = 200,
@@ -119,7 +185,7 @@ export function jsonResponse(
     status,
     headers: {
       'content-type': 'application/json; charset=utf-8',
-      'cache-control': 'no-store',
+      'cache-control': 'private, no-store',
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'strict-origin-when-cross-origin',
       ...extraHeaders,
@@ -158,6 +224,54 @@ function parseAdminEmailSet(env: WorkerApiEnv): Set<string> {
   return set;
 }
 
+async function readJsonBodySafe(
+  request: Request
+): Promise<{ ok: true; data: Record<string, unknown>; rawText: string } | { ok: false; response: Response }> {
+  const contentLength = Number(request.headers.get('content-length') || '0');
+  if (Number.isFinite(contentLength) && contentLength > MAX_JSON_BODY_BYTES) {
+    return {
+      ok: false,
+      response: jsonResponse({ ok: false, code: 'PAYLOAD_TOO_LARGE', error: 'Request payload exceeds maximum allowed size.' }, 413),
+    };
+  }
+  try {
+    const rawText = await request.text();
+    if (rawText.length > MAX_JSON_BODY_BYTES) {
+      return {
+        ok: false,
+        response: jsonResponse({ ok: false, code: 'PAYLOAD_TOO_LARGE', error: 'Request payload exceeds maximum allowed size.' }, 413),
+      };
+    }
+    const parsed = rawText ? (JSON.parse(rawText) as unknown) : {};
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {
+        ok: false,
+        response: jsonResponse({ ok: false, code: 'INVALID_BODY', error: 'Invalid JSON request payload.' }, 400),
+      };
+    }
+    return { ok: true, data: parsed as Record<string, unknown>, rawText };
+  } catch {
+    return {
+      ok: false,
+      response: jsonResponse({ ok: false, code: 'INVALID_BODY', error: 'Invalid JSON request payload.' }, 400),
+    };
+  }
+}
+
+async function computeRequestBodyHash(request: Request): Promise<string> {
+  const method = request.method.toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
+    return sha256Hex('');
+  }
+  try {
+    const cloned = request.clone();
+    const buf = new Uint8Array(await cloned.arrayBuffer());
+    return sha256Hex(buf);
+  } catch {
+    return sha256Hex('');
+  }
+}
+
 async function readApprovalRecord(
   kv: KVNamespaceLike,
   email: string
@@ -185,6 +299,48 @@ async function readApprovalRecord(
   }
 }
 
+async function readPendingPreUidCode(
+  kv: KVNamespaceLike,
+  email: string
+): Promise<PendingPreUidCodeRecord | null> {
+  const raw = await kv.get(`${PENDING_CODE_PREFIX}${email}`);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as PendingPreUidCodeRecord;
+    if (!parsed || typeof parsed.codeHash !== 'string' || typeof parsed.expiresAtMs !== 'number') {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function getStudentDeviceStub(env: WorkerApiEnv, uid: string) {
+  if (!env.STUDENT_DEVICE_DO) return null;
+  const id = env.STUDENT_DEVICE_DO.idFromName(uid);
+  return env.STUDENT_DEVICE_DO.get(id);
+}
+
+async function callDeviceDO<T = Record<string, unknown>>(
+  env: WorkerApiEnv,
+  uid: string,
+  action: string,
+  payload: Record<string, unknown>
+): Promise<{ status: number; data: T } | null> {
+  const stub = getStudentDeviceStub(env, uid);
+  if (!stub) return null;
+  const resp = await stub.fetch(
+    new Request(`https://student-device.internal${action}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...payload, uid }),
+    })
+  );
+  const data = (await resp.json()) as T;
+  return { status: resp.status, data };
+}
+
 export async function authenticateApprovedRequest(
   request: Request,
   env: WorkerApiEnv
@@ -196,7 +352,7 @@ export async function authenticateApprovedRequest(
       response: jsonResponse(
         {
           ok: false,
-          code: 'UNAUTHENTICATED',
+          code: 'TOKEN_MISSING',
           error: 'Authentication required. Please sign in with your verified Engi Premium account.',
         },
         401
@@ -331,6 +487,12 @@ export async function authenticateApprovedRequest(
     };
   }
 
+  // Record non-authoritative email -> UID directory mapping for admin lookup
+  const mappedUid = await kv.get(`${UID_BY_EMAIL_PREFIX}${normalizedEmail}`);
+  if (mappedUid !== claims.sub) {
+    await kv.put(`${UID_BY_EMAIL_PREFIX}${normalizedEmail}`, claims.sub);
+  }
+
   return {
     ok: true,
     context: {
@@ -343,25 +505,190 @@ export async function authenticateApprovedRequest(
   };
 }
 
-async function authenticateAdminRequest(
+/**
+ * Full server-side authorization gate for protected course endpoints and resources:
+ * 1. Valid Firebase ID token + verified email
+ * 2. KV allowlist / revoked / disabled verification
+ * 3. Per-student Durable Object device registration, active session & replay-protected ECDSA proof
+ */
+export async function authenticateDeviceRequest(
   request: Request,
   env: WorkerApiEnv
-): Promise<{ ok: true; actorEmail: string; context: AuthenticatedStudentContext | null } | { ok: false; response: Response }> {
-  const adminSecret = (env.ADMIN_API_SECRET || '').trim();
-  const providedSecret = (request.headers.get('x-admin-secret') || '').trim();
-  if (adminSecret && providedSecret && timingSafeEqualString(providedSecret, adminSecret)) {
-    if (!env.APPROVED_STUDENTS_KV) {
+): Promise<{ ok: true; context: DeviceVerifiedContext } | { ok: false; response: Response }> {
+  const auth = await authenticateApprovedRequest(request, env);
+  if (!auth.ok) return auth;
+
+  const mode = resolveDeviceEnforcementMode(env);
+  if (mode === 'off') {
+    return {
+      ok: true,
+      context: {
+        ...auth.context,
+        deviceSummary: null,
+        enforcementMode: mode,
+        deviceVerificationStatus: 'enforcement_off',
+      },
+    };
+  }
+
+  if (!env.STUDENT_DEVICE_DO) {
+    if (mode === 'enforce') {
       return {
         ok: false,
         response: jsonResponse(
-          { ok: false, code: 'ALLOWLIST_UNAVAILABLE', error: 'Cloudflare KV binding is not configured.' },
+          {
+            ok: false,
+            code: 'DEVICE_SERVICE_UNAVAILABLE',
+            error: 'Device verification service is temporarily unavailable. Please retry in a moment.',
+          },
           503
         ),
       };
     }
-    return { ok: true, actorEmail: 'admin-api-key', context: null };
+    return {
+      ok: true,
+      context: {
+        ...auth.context,
+        deviceSummary: null,
+        enforcementMode: mode,
+        deviceVerificationStatus: 'enrollment_pending',
+      },
+    };
   }
 
+  const proof = extractProofHeaders(request.headers);
+
+  // In observe mode, check status first so unregistered existing students keep studying
+  if (!proof) {
+    const statusRes = await callDeviceDO<{ ok: boolean; summary: PublicDeviceSummary }>(
+      env,
+      auth.context.uid,
+      '/status',
+      { email: auth.context.email }
+    );
+    if (!statusRes || !statusRes.data.ok) {
+      return {
+        ok: false,
+        response: jsonResponse(
+          {
+            ok: false,
+            code: 'DEVICE_SERVICE_UNAVAILABLE',
+            error: 'Unable to verify your device registration right now. Please try again.',
+          },
+          503
+        ),
+      };
+    }
+
+    const summary = statusRes.data.summary;
+    if (!summary.hasRegisteredDevice) {
+      if (mode === 'observe') {
+        return {
+          ok: true,
+          context: {
+            ...auth.context,
+            deviceSummary: summary,
+            enforcementMode: mode,
+            deviceVerificationStatus: 'enrollment_pending',
+          },
+        };
+      }
+      return {
+        ok: false,
+        response: jsonResponse(
+          {
+            ok: false,
+            code: 'DEVICE_NOT_REGISTERED',
+            error: 'Please register this browser to access Engi Premium.',
+            summary,
+          },
+          403
+        ),
+      };
+    }
+
+    return {
+      ok: false,
+      response: jsonResponse(
+        {
+          ok: false,
+          code: 'DEVICE_PROOF_REQUIRED',
+          error: 'Cryptographic device verification is required for this registered account.',
+          registeredDeviceLabel: summary.deviceLabel,
+          lastActiveAt: summary.lastActiveAt,
+        },
+        401
+      ),
+    };
+  }
+
+  const url = new URL(request.url);
+  const pathAndQuery = `${url.pathname}${url.search}`;
+  const bodyHashHex = await computeRequestBodyHash(request);
+
+  const verifyRes = await callDeviceDO<{
+    ok: boolean;
+    code?: string;
+    error?: string;
+    summary?: PublicDeviceSummary;
+  }>(env, auth.context.uid, '/verify-proof', {
+    email: auth.context.email,
+    method: request.method.toUpperCase(),
+    pathAndQuery,
+    bodyHashHex,
+    proof,
+  });
+
+  if (!verifyRes) {
+    return {
+      ok: false,
+      response: jsonResponse(
+        {
+          ok: false,
+          code: 'DEVICE_SERVICE_UNAVAILABLE',
+          error: 'Device verification service is temporarily unavailable. Please retry in a moment.',
+        },
+        503
+      ),
+    };
+  }
+
+  if (!verifyRes.data.ok) {
+    return {
+      ok: false,
+      response: jsonResponse(
+        {
+          ok: false,
+          code: verifyRes.data.code || 'DEVICE_PROOF_INVALID',
+          error: verifyRes.data.error || 'Device verification failed.',
+          registeredDeviceLabel: verifyRes.data.summary?.deviceLabel ?? null,
+          lastActiveAt: verifyRes.data.summary?.lastActiveAt ?? null,
+        },
+        verifyRes.status
+      ),
+    };
+  }
+
+  return {
+    ok: true,
+    context: {
+      ...auth.context,
+      deviceSummary: verifyRes.data.summary ?? null,
+      enforcementMode: mode,
+      deviceVerificationStatus: 'verified',
+    },
+  };
+}
+
+/**
+ * Strictly requires verified Firebase Administrator authentication.
+ * (Legacy ADMIN_API_SECRET / x-admin-secret bypass removed.)
+ */
+async function authenticateAdminRequest(
+  request: Request,
+  env: WorkerApiEnv,
+  options: { requireRecentAuth?: boolean } = {}
+): Promise<{ ok: true; actorEmail: string; context: AuthenticatedStudentContext } | { ok: false; response: Response }> {
   const auth = await authenticateApprovedRequest(request, env);
   if (!auth.ok) {
     return auth;
@@ -374,11 +701,29 @@ async function authenticateAdminRequest(
         {
           ok: false,
           code: 'ADMIN_REQUIRED',
-          error: 'Administrator permissions are required to manage the approved student list.',
+          error: 'Administrator permissions are required to perform this action.',
         },
         403
       ),
     };
+  }
+
+  if (options.requireRecentAuth) {
+    const nowSeconds = env.tokenVerifierOptions?.nowSeconds ?? Math.floor(Date.now() / 1000);
+    const authTime = typeof auth.context.claims.auth_time === 'number' ? auth.context.claims.auth_time : 0;
+    if (!authTime || nowSeconds - authTime > ADMIN_REAUTH_MAX_AGE_SECONDS) {
+      return {
+        ok: false,
+        response: jsonResponse(
+          {
+            ok: false,
+            code: 'REAUTH_REQUIRED',
+            error: 'For your security, please re-confirm your administrator password before performing this action.',
+          },
+          403
+        ),
+      };
+    }
   }
 
   return {
@@ -412,7 +757,8 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
       status: 204,
       headers: {
         'access-control-allow-methods': 'GET,POST,DELETE,OPTIONS',
-        'access-control-allow-headers': 'content-type,authorization,x-admin-secret',
+        'access-control-allow-headers':
+          'content-type,authorization,x-engi-proof-version,x-engi-session-id,x-engi-timestamp,x-engi-nonce,x-engi-signature',
       },
     });
   }
@@ -429,11 +775,15 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
       ok: true,
       status: 'healthy',
       service: 'engi-premium-api',
-      version: '4.0.0',
+      version: '5.0.0',
       mode: 'ai_free_deterministic',
       aiEnabled: false,
       authRequired: true,
       kvConfigured: Boolean(env.APPROVED_STUDENTS_KV),
+      deviceObjectConfigured: Boolean(env.STUDENT_DEVICE_DO),
+      r2Configured: Boolean(env.PRIVATE_RESOURCES_R2),
+      deviceEnforcementMode: resolveDeviceEnforcementMode(env),
+      requireEnrollmentCode: resolveRequireEnrollmentCode(env),
       environment: env.NODE_ENV || 'production',
       youtubeSyncConfigured: Boolean(ytKey && ytKey !== 'MY_YOUTUBE_API_KEY'),
       licenceVerificationConfigured: licenceCodes.length > 0,
@@ -441,12 +791,88 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
     });
   }
 
-  // 2. Session & Approval Verification Endpoint (Authoritative Gate for Frontend)
+  // 2. Session & Device-State Verification Endpoint (Authoritative Gate for Frontend)
   if ((pathname === '/api/auth/session' || pathname === '/api/auth/verify') && (method === 'GET' || method === 'POST')) {
     const auth = await authenticateApprovedRequest(request, env);
     if (!auth.ok) {
       return auth.response;
     }
+
+    const enforcementMode = resolveDeviceEnforcementMode(env);
+    const requireEnrollmentCode = resolveRequireEnrollmentCode(env);
+    let deviceSummary: PublicDeviceSummary | null = null;
+
+    if (env.STUDENT_DEVICE_DO) {
+      const statusRes = await callDeviceDO<{ ok: boolean; summary: PublicDeviceSummary }>(
+        env,
+        auth.context.uid,
+        '/status',
+        { email: auth.context.email }
+      );
+      if (statusRes?.data.ok) {
+        deviceSummary = statusRes.data.summary;
+      } else if (enforcementMode === 'enforce') {
+        return jsonResponse(
+          {
+            ok: false,
+            code: 'DEVICE_SERVICE_UNAVAILABLE',
+            error: 'Device security service is temporarily unavailable. Please try again shortly.',
+          },
+          503
+        );
+      }
+    }
+
+    // If a client sends device proof headers on /api/auth/session, verify them so mid-session checks catch revoked/replaced sessions!
+    let proofVerified = false;
+    const proof = extractProofHeaders(request.headers);
+    if (proof && env.STUDENT_DEVICE_DO && enforcementMode !== 'off' && deviceSummary?.hasRegisteredDevice) {
+      const pathAndQuery = `${url.pathname}${url.search}`;
+      const bodyHashHex = await computeRequestBodyHash(request);
+      const verifyRes = await callDeviceDO<{
+        ok: boolean;
+        code?: string;
+        error?: string;
+        summary?: PublicDeviceSummary;
+      }>(env, auth.context.uid, '/verify-proof', {
+        email: auth.context.email,
+        method,
+        pathAndQuery,
+        bodyHashHex,
+        proof,
+      });
+      if (!verifyRes) {
+        return jsonResponse(
+          {
+            ok: false,
+            code: 'DEVICE_SERVICE_UNAVAILABLE',
+            error: 'Device security service is temporarily unavailable. Please retry.',
+          },
+          503
+        );
+      }
+      if (!verifyRes.data.ok) {
+        return jsonResponse(
+          {
+            ok: false,
+            code: verifyRes.data.code || 'DEVICE_PROOF_INVALID',
+            error: verifyRes.data.error || 'Device verification failed.',
+            registeredDeviceLabel: verifyRes.data.summary?.deviceLabel ?? deviceSummary.deviceLabel,
+            lastActiveAt: verifyRes.data.summary?.lastActiveAt ?? deviceSummary.lastActiveAt,
+          },
+          verifyRes.status
+        );
+      }
+      proofVerified = true;
+      if (verifyRes.data.summary) deviceSummary = verifyRes.data.summary;
+    }
+
+    const kv = env.APPROVED_STUDENTS_KV!;
+    const pendingPreUidCode = await readPendingPreUidCode(kv, auth.context.email);
+    const hasPendingEnrollmentCode = Boolean(
+      deviceSummary?.hasPendingEnrollmentCode ||
+        (pendingPreUidCode && pendingPreUidCode.expiresAtMs > Date.now())
+    );
 
     return jsonResponse({
       ok: true,
@@ -454,6 +880,11 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
       emailVerified: true,
       approved: true,
       isAdmin: auth.context.isAdmin,
+      enforcementMode,
+      requireEnrollmentCode,
+      hasPendingEnrollmentCode,
+      deviceProofVerified: proofVerified,
+      device: deviceSummary,
       user: {
         uid: auth.context.uid,
         email: auth.context.email,
@@ -463,7 +894,126 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
     });
   }
 
-  // 3. Administrator Allowlist Management Endpoints (strictly RBAC protected)
+  // 3. Single-Device Registration & Session Management Endpoints (require valid Firebase + approved student)
+  if (pathname.startsWith('/api/device/')) {
+    const auth = await authenticateApprovedRequest(request, env);
+    if (!auth.ok) {
+      return auth.response;
+    }
+
+    if (!env.STUDENT_DEVICE_DO) {
+      return jsonResponse(
+        {
+          ok: false,
+          code: 'DEVICE_SERVICE_UNAVAILABLE',
+          error: 'Device registration service (Cloudflare Durable Objects) is not configured yet.',
+        },
+        503
+      );
+    }
+
+    if (pathname === '/api/device/status' && method === 'GET') {
+      const res = await callDeviceDO<{ ok: boolean; summary: PublicDeviceSummary }>(
+        env,
+        auth.context.uid,
+        '/status',
+        { email: auth.context.email }
+      );
+      if (!res) {
+        return jsonResponse({ ok: false, code: 'DEVICE_SERVICE_UNAVAILABLE', error: 'Service unavailable.' }, 503);
+      }
+      return jsonResponse(
+        {
+          ...res.data,
+          enforcementMode: resolveDeviceEnforcementMode(env),
+          requireEnrollmentCode: resolveRequireEnrollmentCode(env),
+        },
+        res.status
+      );
+    }
+
+    if (pathname === '/api/device/challenge' && method === 'POST') {
+      const parsed = await readJsonBodySafe(request);
+      if (!parsed.ok) return parsed.response;
+      const purpose = parsed.data.purpose === 'session' ? 'session' : 'enroll';
+      const res = await callDeviceDO(env, auth.context.uid, '/challenge', {
+        email: auth.context.email,
+        purpose,
+      });
+      if (!res) {
+        return jsonResponse({ ok: false, code: 'DEVICE_SERVICE_UNAVAILABLE', error: 'Service unavailable.' }, 503);
+      }
+      return jsonResponse(res.data, res.status);
+    }
+
+    if (pathname === '/api/device/enroll' && method === 'POST') {
+      const parsed = await readJsonBodySafe(request);
+      if (!parsed.ok) return parsed.response;
+
+      const kv = env.APPROVED_STUDENTS_KV!;
+      const pendingPreUidCode = await readPendingPreUidCode(kv, auth.context.email);
+
+      const res = await callDeviceDO<{
+        ok: boolean;
+        consumedExternalCode?: boolean;
+        [key: string]: unknown;
+      }>(env, auth.context.uid, '/enroll', {
+        email: auth.context.email,
+        challengeNonce: parsed.data.challengeNonce,
+        signature: parsed.data.signature,
+        publicKeyJwk: parsed.data.publicKeyJwk,
+        deviceLabel: parsed.data.deviceLabel,
+        enrollmentCode: parsed.data.enrollmentCode,
+        requireEnrollmentCode: resolveRequireEnrollmentCode(env),
+        externalPendingCodeHash: pendingPreUidCode?.codeHash ?? null,
+        externalPendingCodeSalt: pendingPreUidCode?.codeSalt ?? null,
+        externalPendingCodeExpiresAt: pendingPreUidCode?.expiresAtMs ?? null,
+      });
+      if (!res) {
+        return jsonResponse({ ok: false, code: 'DEVICE_SERVICE_UNAVAILABLE', error: 'Service unavailable.' }, 503);
+      }
+
+      if (res.data.ok && res.data.consumedExternalCode) {
+        await kv.delete(`${PENDING_CODE_PREFIX}${auth.context.email}`);
+      }
+
+      return jsonResponse(res.data, res.status);
+    }
+
+    if (pathname === '/api/device/session' && method === 'POST') {
+      const parsed = await readJsonBodySafe(request);
+      if (!parsed.ok) return parsed.response;
+
+      const res = await callDeviceDO(env, auth.context.uid, '/session/create', {
+        email: auth.context.email,
+        challengeNonce: parsed.data.challengeNonce,
+        signature: parsed.data.signature,
+        publicKeyThumbprint: parsed.data.publicKeyThumbprint,
+        deviceLabel: parsed.data.deviceLabel,
+      });
+      if (!res) {
+        return jsonResponse({ ok: false, code: 'DEVICE_SERVICE_UNAVAILABLE', error: 'Service unavailable.' }, 503);
+      }
+      return jsonResponse(res.data, res.status);
+    }
+
+    if (pathname === '/api/device/logout' && method === 'POST') {
+      const parsed = await readJsonBodySafe(request);
+      const sessionId = parsed.ok && typeof parsed.data.sessionId === 'string' ? parsed.data.sessionId : '';
+      const res = await callDeviceDO(env, auth.context.uid, '/session/logout', {
+        email: auth.context.email,
+        sessionId,
+      });
+      if (!res) {
+        return jsonResponse({ ok: true });
+      }
+      return jsonResponse(res.data, res.status);
+    }
+
+    return jsonResponse({ ok: false, error: 'Device endpoint not found.' }, 404);
+  }
+
+  // 4. Administrator Allowlist & Device Management Endpoints (strictly Firebase-verified RBAC)
   if (pathname === '/api/admin/allowlist') {
     const adminAuth = await authenticateAdminRequest(request, env);
     if (!adminAuth.ok) {
@@ -506,12 +1056,9 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
     }
 
     if (method === 'POST') {
-      let body: { email?: unknown; emails?: unknown; fullName?: unknown; note?: unknown } = {};
-      try {
-        body = (await request.json()) as typeof body;
-      } catch {
-        return jsonResponse({ ok: false, error: 'Invalid JSON request payload.' }, 400);
-      }
+      const parsed = await readJsonBodySafe(request);
+      if (!parsed.ok) return parsed.response;
+      const body = parsed.data;
 
       const candidateList: string[] = [];
       if (typeof body.email === 'string') {
@@ -577,13 +1124,10 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
     }
 
     if (method === 'DELETE') {
-      let body: { email?: unknown; purge?: unknown } = {};
-      try {
-        if (request.headers.get('content-type')?.includes('application/json')) {
-          body = (await request.json()) as typeof body;
-        }
-      } catch {
-        // fallback to query param
+      let body: Record<string, unknown> = {};
+      if (request.headers.get('content-type')?.includes('application/json')) {
+        const parsed = await readJsonBodySafe(request);
+        if (parsed.ok) body = parsed.data;
       }
 
       const rawEmail =
@@ -597,7 +1141,7 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
         return jsonResponse({ ok: false, error: 'A valid email address is required.' }, 400);
       }
 
-      if (adminAuth.context && email === adminAuth.context.email) {
+      if (email === adminAuth.context.email) {
         return jsonResponse(
           {
             ok: false,
@@ -607,9 +1151,19 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
         );
       }
 
+      // Immediately revoke active device sessions when revoking/purging access
+      const mappedUid = await kv.get(`${UID_BY_EMAIL_PREFIX}${email}`);
+      if (mappedUid && env.STUDENT_DEVICE_DO) {
+        await callDeviceDO(env, mappedUid, '/admin/revoke-sessions', {
+          email,
+          actorEmail: adminAuth.actorEmail,
+        });
+      }
+
       if (purge) {
         await kv.delete(`${APPROVED_KEY_PREFIX}${email}`);
         await kv.delete(`${DISABLED_EMAIL_PREFIX}${email}`);
+        await kv.delete(`${PENDING_CODE_PREFIX}${email}`);
         return jsonResponse({ ok: true, email, action: 'purged' });
       }
 
@@ -640,45 +1194,322 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
     }
     const kv = env.APPROVED_STUDENTS_KV!;
 
-    let body: { email?: unknown; disabled?: unknown } = {};
-    try {
-      body = (await request.json()) as typeof body;
-    } catch {
-      return jsonResponse({ ok: false, error: 'Invalid JSON request payload.' }, 400);
-    }
+    const parsed = await readJsonBodySafe(request);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.data;
 
     const email = typeof body.email === 'string' ? normalizeEmail(body.email) : '';
     if (!email || !isValidEmailFormat(email)) {
       return jsonResponse({ ok: false, error: 'A valid email address is required.' }, 400);
     }
-    if (adminAuth.context && email === adminAuth.context.email) {
+    if (email === adminAuth.context.email) {
       return jsonResponse({ ok: false, error: 'You cannot disable your own administrator account.' }, 400);
     }
 
     const disabled = body.disabled === true;
     if (disabled) {
       await kv.put(`${DISABLED_EMAIL_PREFIX}${email}`, new Date().toISOString());
+      const mappedUid = await kv.get(`${UID_BY_EMAIL_PREFIX}${email}`);
+      if (mappedUid && env.STUDENT_DEVICE_DO) {
+        await callDeviceDO(env, mappedUid, '/admin/revoke-sessions', {
+          email,
+          actorEmail: adminAuth.actorEmail,
+        });
+      }
     } else {
       await kv.delete(`${DISABLED_EMAIL_PREFIX}${email}`);
     }
     return jsonResponse({ ok: true, email, disabled });
   }
 
-  // 4. All Protected Course, Resource, Licence, YouTube & AI Endpoints require verified + approved auth
-  const auth = await authenticateApprovedRequest(request, env);
-  if (!auth.ok) {
-    return auth.response;
+  // 4b. Administrator Device Management Endpoints
+  if (pathname === '/api/admin/devices' && method === 'GET') {
+    const adminAuth = await authenticateAdminRequest(request, env);
+    if (!adminAuth.ok) return adminAuth.response;
+    const kv = env.APPROVED_STUDENTS_KV!;
+    const query = (url.searchParams.get('q') || '').trim().toLowerCase();
+    const filter = (url.searchParams.get('filter') || 'all').trim().toLowerCase();
+
+    const rows: Array<{
+      email: string;
+      fullName?: string;
+      note?: string;
+      status: 'approved' | 'revoked';
+      disabled: boolean;
+      uid: string | null;
+      device: PublicDeviceSummary | null;
+      hasPendingEnrollmentCode: boolean;
+      enrollmentCodeExpiresAt: string | null;
+    }> = [];
+
+    if (kv.list) {
+      let cursor: string | undefined = undefined;
+      do {
+        const page = await kv.list({ prefix: APPROVED_KEY_PREFIX, cursor, limit: 500 });
+        for (const key of page.keys) {
+          const email = key.name.slice(APPROVED_KEY_PREFIX.length);
+          const rec = await readApprovalRecord(kv, email);
+          if (!rec) continue;
+          if (query) {
+            const matchesEmail = email.toLowerCase().includes(query);
+            const matchesName = Boolean(rec.fullName && rec.fullName.toLowerCase().includes(query));
+            const matchesNote = Boolean(rec.note && rec.note.toLowerCase().includes(query));
+            if (!matchesEmail && !matchesName && !matchesNote) continue;
+          }
+          const [disabledRaw, uidRaw, pendingPreUid] = await Promise.all([
+            kv.get(`${DISABLED_EMAIL_PREFIX}${email}`),
+            kv.get(`${UID_BY_EMAIL_PREFIX}${email}`),
+            readPendingPreUidCode(kv, email),
+          ]);
+
+          let deviceSummary: PublicDeviceSummary | null = null;
+          if (uidRaw && env.STUDENT_DEVICE_DO) {
+            const statusRes = await callDeviceDO<{ ok: boolean; summary: PublicDeviceSummary }>(
+              env,
+              uidRaw,
+              '/status',
+              { email }
+            );
+            if (statusRes?.data.ok) {
+              deviceSummary = statusRes.data.summary;
+            }
+          }
+
+          const hasPendingPre = Boolean(pendingPreUid && pendingPreUid.expiresAtMs > Date.now());
+          const hasPendingCode = Boolean(deviceSummary?.hasPendingEnrollmentCode || hasPendingPre);
+          const codeExpiry =
+            deviceSummary?.enrollmentCodeExpiresAt ||
+            (hasPendingPre && pendingPreUid ? new Date(pendingPreUid.expiresAtMs).toISOString() : null);
+
+          if (filter === 'registered' && !deviceSummary?.hasRegisteredDevice) continue;
+          if (filter === 'unregistered' && deviceSummary?.hasRegisteredDevice) continue;
+          if (filter === 'pending_code' && !hasPendingCode) continue;
+
+          rows.push({
+            email,
+            fullName: rec.fullName,
+            note: rec.note,
+            status: rec.status,
+            disabled: Boolean(disabledRaw),
+            uid: uidRaw || null,
+            device: deviceSummary,
+            hasPendingEnrollmentCode: hasPendingCode,
+            enrollmentCodeExpiresAt: codeExpiry,
+          });
+        }
+        cursor = page.list_complete ? undefined : page.cursor;
+      } while (cursor);
+    }
+
+    rows.sort((a, b) => a.email.localeCompare(b.email));
+    return jsonResponse({
+      ok: true,
+      enforcementMode: resolveDeviceEnforcementMode(env),
+      requireEnrollmentCode: resolveRequireEnrollmentCode(env),
+      total: rows.length,
+      entries: rows,
+    });
   }
 
-  // 4a. Protected Dashboard & Course Content Bootstrap
+  if (pathname === '/api/admin/devices/audit' && method === 'GET') {
+    const adminAuth = await authenticateAdminRequest(request, env);
+    if (!adminAuth.ok) return adminAuth.response;
+    const kv = env.APPROVED_STUDENTS_KV!;
+    const email = normalizeEmail(url.searchParams.get('email') || '');
+    if (!email || !isValidEmailFormat(email)) {
+      return jsonResponse({ ok: false, error: 'A valid student email is required.' }, 400);
+    }
+    const uid = await kv.get(`${UID_BY_EMAIL_PREFIX}${email}`);
+    if (!uid || !env.STUDENT_DEVICE_DO) {
+      return jsonResponse({ ok: true, email, uid: uid || null, auditLog: [] as DeviceAuditEntry[] });
+    }
+    const res = await callDeviceDO<{ ok: boolean; auditLog: DeviceAuditEntry[] }>(
+      env,
+      uid,
+      '/status',
+      { email }
+    );
+    return jsonResponse({
+      ok: true,
+      email,
+      uid,
+      auditLog: res?.data.auditLog ?? [],
+    });
+  }
+
+  if (pathname === '/api/admin/devices/issue-code' && method === 'POST') {
+    const adminAuth = await authenticateAdminRequest(request, env);
+    if (!adminAuth.ok) return adminAuth.response;
+    const kv = env.APPROVED_STUDENTS_KV!;
+
+    const parsed = await readJsonBodySafe(request);
+    if (!parsed.ok) return parsed.response;
+    const email = typeof parsed.data.email === 'string' ? normalizeEmail(parsed.data.email) : '';
+    if (!email || !isValidEmailFormat(email)) {
+      return jsonResponse({ ok: false, error: 'A valid student email address is required.' }, 400);
+    }
+
+    const approval = await readApprovalRecord(kv, email);
+    if (!approval || approval.status !== 'approved') {
+      return jsonResponse(
+        { ok: false, error: 'Student email must be approved before issuing a device enrollment code.' },
+        400
+      );
+    }
+
+    const expiresInHoursRaw = Number(parsed.data.expiresInHours ?? 168); // default 7 days
+    const expiresInHours = Math.min(720, Math.max(1, Number.isFinite(expiresInHoursRaw) ? expiresInHoursRaw : 168));
+    const expiresAtMs = Date.now() + expiresInHours * 60 * 60 * 1000;
+
+    // Generate cryptographically random single-use code & salt; NEVER store plaintext or log it!
+    const plaintextCode = generateEnrollmentCode();
+    const codeSalt = generateSecureNonce(16);
+    const codeHash = await hashEnrollmentCode(plaintextCode, codeSalt);
+
+    const mappedUid = await kv.get(`${UID_BY_EMAIL_PREFIX}${email}`);
+    if (mappedUid && env.STUDENT_DEVICE_DO) {
+      const res = await callDeviceDO<{ ok: boolean; summary?: PublicDeviceSummary }>(
+        env,
+        mappedUid,
+        '/admin/issue-code',
+        {
+          email,
+          codeHash,
+          codeSalt,
+          expiresAtMs,
+          actorEmail: adminAuth.actorEmail,
+        }
+      );
+      if (!res?.data.ok) {
+        return jsonResponse({ ok: false, error: 'Unable to store enrollment code hash.' }, 500);
+      }
+      await kv.delete(`${PENDING_CODE_PREFIX}${email}`);
+      return jsonResponse({
+        ok: true,
+        email,
+        enrollmentCode: plaintextCode,
+        expiresAt: new Date(expiresAtMs).toISOString(),
+        storedIn: 'durable_object',
+        device: res.data.summary ?? null,
+      });
+    }
+
+    const preUidRecord: PendingPreUidCodeRecord = {
+      email,
+      codeHash,
+      codeSalt,
+      expiresAtMs,
+      issuedBy: adminAuth.actorEmail,
+      issuedAt: new Date().toISOString(),
+    };
+    await kv.put(`${PENDING_CODE_PREFIX}${email}`, JSON.stringify(preUidRecord));
+    return jsonResponse({
+      ok: true,
+      email,
+      enrollmentCode: plaintextCode,
+      expiresAt: new Date(expiresAtMs).toISOString(),
+      storedIn: 'pending_pre_login_kv',
+      device: null,
+    });
+  }
+
+  if (pathname === '/api/admin/devices/reset' && method === 'POST') {
+    const adminAuth = await authenticateAdminRequest(request, env, { requireRecentAuth: true });
+    if (!adminAuth.ok) return adminAuth.response;
+    const kv = env.APPROVED_STUDENTS_KV!;
+
+    const parsed = await readJsonBodySafe(request);
+    if (!parsed.ok) return parsed.response;
+    const email = typeof parsed.data.email === 'string' ? normalizeEmail(parsed.data.email) : '';
+    const reason = typeof parsed.data.reason === 'string' ? parsed.data.reason : 'Administrator device reset';
+    if (!email || !isValidEmailFormat(email)) {
+      return jsonResponse({ ok: false, error: 'A valid student email address is required.' }, 400);
+    }
+
+    await kv.delete(`${PENDING_CODE_PREFIX}${email}`);
+    const mappedUid = await kv.get(`${UID_BY_EMAIL_PREFIX}${email}`);
+    if (!mappedUid || !env.STUDENT_DEVICE_DO) {
+      return jsonResponse({
+        ok: true,
+        email,
+        message: 'No registered device existed yet. Any pending enrollment codes have been cleared.',
+        device: null,
+      });
+    }
+
+    const res = await callDeviceDO<{ ok: boolean; summary?: PublicDeviceSummary }>(
+      env,
+      mappedUid,
+      '/admin/reset-device',
+      {
+        email,
+        actorEmail: adminAuth.actorEmail,
+        reason,
+      }
+    );
+    if (!res?.data.ok) {
+      return jsonResponse({ ok: false, error: 'Unable to reset student device right now.' }, 500);
+    }
+    return jsonResponse({
+      ok: true,
+      email,
+      message: `Registered device reset for ${email}. Existing sessions and activation codes were invalidated while course approval was preserved.`,
+      device: res.data.summary ?? null,
+    });
+  }
+
+  if (pathname === '/api/admin/devices/revoke-sessions' && method === 'POST') {
+    const adminAuth = await authenticateAdminRequest(request, env, { requireRecentAuth: true });
+    if (!adminAuth.ok) return adminAuth.response;
+    const kv = env.APPROVED_STUDENTS_KV!;
+
+    const parsed = await readJsonBodySafe(request);
+    if (!parsed.ok) return parsed.response;
+    const email = typeof parsed.data.email === 'string' ? normalizeEmail(parsed.data.email) : '';
+    if (!email || !isValidEmailFormat(email)) {
+      return jsonResponse({ ok: false, error: 'A valid student email address is required.' }, 400);
+    }
+
+    const mappedUid = await kv.get(`${UID_BY_EMAIL_PREFIX}${email}`);
+    if (!mappedUid || !env.STUDENT_DEVICE_DO) {
+      return jsonResponse({ ok: true, email, message: 'No active sessions found for this student.', device: null });
+    }
+
+    const res = await callDeviceDO<{ ok: boolean; summary?: PublicDeviceSummary }>(
+      env,
+      mappedUid,
+      '/admin/revoke-sessions',
+      {
+        email,
+        actorEmail: adminAuth.actorEmail,
+      }
+    );
+    return jsonResponse({
+      ok: true,
+      email,
+      message: `All active sessions revoked for ${email}.`,
+      device: res?.data.summary ?? null,
+    });
+  }
+
+  // 5. All Protected Course Content, Resource, Licence & YouTube Endpoints require
+  //    verified Firebase JWT + KV approval + Device proof / active session (per enforcement mode)
+  const deviceAuth = await authenticateDeviceRequest(request, env);
+  if (!deviceAuth.ok) {
+    return deviceAuth.response;
+  }
+
+  // 5a. Protected Dashboard & Course Content Bootstrap
   if (pathname === '/api/course/bootstrap' && method === 'GET') {
     return jsonResponse({
       ok: true,
       user: {
-        uid: auth.context.uid,
-        email: auth.context.email,
-        isAdmin: auth.context.isAdmin,
+        uid: deviceAuth.context.uid,
+        email: deviceAuth.context.email,
+        isAdmin: deviceAuth.context.isAdmin,
       },
+      deviceVerificationStatus: deviceAuth.context.deviceVerificationStatus,
+      enforcementMode: deviceAuth.context.enforcementMode,
       curriculum: {
         totalLessons: 34,
         totalModules: 6,
@@ -690,23 +1521,77 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
     });
   }
 
-  // 4b. Protected Lesson Access Gate
+  // 5b. Full Authenticated Course Bundle (in-memory hydration only; never cached by SW)
+  if (pathname === '/api/course/bundle' && method === 'GET') {
+    return jsonResponse({
+      ok: true,
+      bundle: getProtectedCourseBundle(),
+    });
+  }
+
+  // 5c. Individual Protected Content Endpoints
+  if (pathname === '/api/course/lessons' && method === 'GET') {
+    return jsonResponse({
+      ok: true,
+      lessons: getProtectedLessonsSummary(),
+    });
+  }
+
   if (pathname.startsWith('/api/course/lessons/') && method === 'GET') {
     const idSegment = pathname.slice('/api/course/lessons/'.length);
     const lessonId = Number(idSegment);
     if (!Number.isInteger(lessonId) || lessonId < 1 || lessonId > 34) {
       return jsonResponse({ ok: false, error: 'Lesson not found.' }, 404);
     }
+    const lesson = getProtectedLessonById(lessonId);
+    if (!lesson) {
+      return jsonResponse({ ok: false, error: 'Lesson not found.' }, 404);
+    }
     return jsonResponse({
       ok: true,
       lessonId,
-      uid: auth.context.uid,
+      uid: deviceAuth.context.uid,
       authorized: true,
+      lesson,
       verifiedAt: new Date().toISOString(),
     });
   }
 
-  // 4c. Private Resources Catalog
+  if (pathname === '/api/course/question-banks' && method === 'GET') {
+    const bundle = getProtectedCourseBundle();
+    return jsonResponse({ ok: true, questionBanks: bundle.questionBanks });
+  }
+
+  if (pathname === '/api/course/mocks' && method === 'GET') {
+    const bundle = getProtectedCourseBundle();
+    return jsonResponse({ ok: true, mocks: bundle.mocks, termTests: bundle.termTests });
+  }
+
+  if (pathname.startsWith('/api/course/mocks/') && method === 'GET') {
+    const idSegment = pathname.slice('/api/course/mocks/'.length);
+    const found = getProtectedMockOrTermById(idSegment);
+    if (!found) {
+      return jsonResponse({ ok: false, error: 'Assessment not found.' }, 404);
+    }
+    return jsonResponse({ ok: true, ...found });
+  }
+
+  if (pathname === '/api/course/vocabulary' && method === 'GET') {
+    const bundle = getProtectedCourseBundle();
+    return jsonResponse({ ok: true, vocabulary: bundle.vocabulary });
+  }
+
+  if (pathname === '/api/course/knowledge-base' && method === 'GET') {
+    const bundle = getProtectedCourseBundle();
+    return jsonResponse({ ok: true, articles: bundle.knowledgeBaseArticles });
+  }
+
+  if (pathname === '/api/course/reference-library' && method === 'GET') {
+    const bundle = getProtectedCourseBundle();
+    return jsonResponse({ ok: true, writingReferences: bundle.writingReferences });
+  }
+
+  // 5d. Private Resources Catalog
   if (pathname === '/api/resources' && method === 'GET') {
     return jsonResponse({
       ok: true,
@@ -714,16 +1599,12 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
     });
   }
 
-  // 4d. Protected Access & Evaluation Licence Verification
+  // 5e. Commercial Licence Verification (NO hardcoded demo/trial codes in production!)
   if (pathname === '/api/licence/verify' && method === 'POST') {
-    let body: { code?: unknown } = {};
-    try {
-      body = (await request.json()) as { code?: unknown };
-    } catch {
-      return jsonResponse({ valid: false, message: 'Invalid JSON request payload.' }, 400);
-    }
+    const parsed = await readJsonBodySafe(request);
+    if (!parsed.ok) return parsed.response;
 
-    const code = typeof body.code === 'string' ? body.code.trim().toUpperCase() : '';
+    const code = typeof parsed.data.code === 'string' ? parsed.data.code.trim().toUpperCase() : '';
     if (!code || code.length > 64) {
       return jsonResponse({ valid: false, message: 'Please enter a valid access code.' }, 400);
     }
@@ -732,6 +1613,17 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
       .split(',')
       .map((s) => s.trim().toUpperCase())
       .filter(Boolean);
+
+    if (envCodes.length === 0) {
+      return jsonResponse(
+        {
+          valid: false,
+          message:
+            'Licence-code verification is not enabled on this deployment. Student course access is managed through administrator approval.',
+        },
+        503
+      );
+    }
 
     let matchedLicensed = false;
     for (const secretCode of envCodes) {
@@ -746,39 +1638,20 @@ export async function handleApiRequest(request: Request, env: WorkerApiEnv = {})
         mode: 'licensed',
         planName: 'Engi Premium — Verified Licence',
         expiresAt: new Date(Date.now() + 180 * 24 * 60 * 60 * 1000).toISOString(),
-        message: 'Access code verified via licence service.',
-      });
-    }
-
-    let matchedDemo = false;
-    for (const demoCode of DEMO_ACCESS_CODES) {
-      if (timingSafeEqualString(code, demoCode)) {
-        matchedDemo = true;
-      }
-    }
-
-    if (matchedDemo) {
-      return jsonResponse({
-        valid: true,
-        mode: 'demo',
-        planName: 'Engi Premium — Evaluation Access',
-        expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-        message:
-          'Evaluation access activated. Production student licensing uses ENGI_LICENCE_SECRET verification.',
+        message: 'Access code verified via server licence service.',
       });
     }
 
     return jsonResponse(
       {
         valid: false,
-        message:
-          'Unrecognised access code. Use ENGI-DEMO-2026 for evaluation mode or contact your course administrator.',
+        message: 'Unrecognised licence code. Please contact your course administrator.',
       },
       401
     );
   }
 
-  // 4e. Protected YouTube Playlist Metadata Sync
+  // 5f. Protected YouTube Playlist Metadata Sync
   if (pathname === '/api/youtube/playlist' && method === 'GET') {
     const rawId = (url.searchParams.get('playlistId') || 'PLTklZZXwyuiI').trim();
     const playlistId = /^[A-Za-z0-9_-]{8,64}$/.test(rawId) ? rawId : 'PLTklZZXwyuiI';

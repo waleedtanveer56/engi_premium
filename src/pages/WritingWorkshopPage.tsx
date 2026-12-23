@@ -15,15 +15,8 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import {
-  PAIRED_EMAIL_SCENARIOS,
-  WRITING_PART1_SETS,
-  WRITING_PART2_PROMPTS,
-  WRITING_PART3_SETS,
-  WRITING_PART4_FORMAL,
-  WRITING_PART4_INFORMAL,
-} from '../content/question-banks/writingPrompts';
-import { REFERENCE_CATEGORY_META } from '../content/reference-library/writingReferences';
+import { getProtectedQuestionBanks } from '../services/protectedContentStore';
+import { REFERENCE_CATEGORY_META } from '../utils/contentMeta';
 import {
   computeChecklistCompletion,
   filterReferenceItems,
@@ -85,9 +78,17 @@ export function WritingWorkshopPage({ initialTab = 'studio' }: Props) {
   }, []);
 
   // Resolve current prompt definition
+  const qb = getProtectedQuestionBanks();
+  const WRITING_PART1_SETS = qb.writingPart1Sets;
+  const WRITING_PART2_PROMPTS = qb.writingPart2Prompts;
+  const WRITING_PART3_SETS = qb.writingPart3Sets;
+  const WRITING_PART4_FORMAL = qb.writingPart4Formal;
+  const WRITING_PART4_INFORMAL = qb.writingPart4Informal;
+  const PAIRED_EMAIL_SCENARIOS = qb.pairedEmailScenarios;
+
   const singlePartPrompts = useMemo(
     () => [...WRITING_PART4_FORMAL, ...WRITING_PART4_INFORMAL],
-    []
+    [WRITING_PART4_FORMAL, WRITING_PART4_INFORMAL]
   );
 
   const currentMeta = useMemo(() => {
@@ -209,11 +210,11 @@ export function WritingWorkshopPage({ initialTab = 'studio' }: Props) {
     setActiveDraftId(undefined);
     setChecklist({});
     setShowModels(false);
-    if (mode === 'part1') setSelectedPromptId(WRITING_PART1_SETS[0].id);
-    if (mode === 'part2') setSelectedPromptId(WRITING_PART2_PROMPTS[0].id);
-    if (mode === 'part3') setSelectedPromptId(WRITING_PART3_SETS[0].id);
-    if (mode === 'part4-single') setSelectedPromptId(WRITING_PART4_FORMAL[0].id);
-    if (mode === 'part4-paired') setSelectedPromptId(PAIRED_EMAIL_SCENARIOS[0].id);
+    if (mode === 'part1') setSelectedPromptId(WRITING_PART1_SETS[0]?.id || '');
+    if (mode === 'part2') setSelectedPromptId(WRITING_PART2_PROMPTS[0]?.id || '');
+    if (mode === 'part3') setSelectedPromptId(WRITING_PART3_SETS[0]?.id || '');
+    if (mode === 'part4-single') setSelectedPromptId(WRITING_PART4_FORMAL[0]?.id || '');
+    if (mode === 'part4-paired') setSelectedPromptId(PAIRED_EMAIL_SCENARIOS[0]?.id || '');
   };
 
   const singleWordStatus = useMemo(

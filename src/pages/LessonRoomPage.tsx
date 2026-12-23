@@ -23,23 +23,12 @@ import { SentenceOrderWidget } from '../components/SentenceOrderWidget';
 import { StaticExplanationCard } from '../components/StaticExplanationCard';
 import { TextToSpeechPlayer } from '../components/TextToSpeechPlayer';
 import { VideoLearningSection } from '../components/VideoLearningSection';
-import { ALL_LESSONS, getLessonById } from '../content/lessons';
-import { VOCABULARY_ENTRIES } from '../content/vocabulary';
-import { DIAGNOSTIC_QUESTIONS } from '../content/question-banks/coreQuestionBank';
 import {
-  READING_PART1_BANK,
-  READING_PART2_TASKS,
-  READING_PART3_TASKS,
-  READING_PART4_TASKS,
-} from '../content/question-banks/readingTasks';
-import {
-  PAIRED_EMAIL_SCENARIOS,
-  WRITING_PART1_SETS,
-  WRITING_PART2_PROMPTS,
-  WRITING_PART3_SETS,
-  WRITING_PART4_FORMAL,
-  WRITING_PART4_INFORMAL,
-} from '../content/question-banks/writingPrompts';
+  getProtectedLesson,
+  getProtectedLessons,
+  getProtectedQuestionBanks,
+  getProtectedVocabulary,
+} from '../services/protectedContentStore';
 import { useSpeechSynthesis } from '../hooks/useSpeechSynthesis';
 import { computeChecklistCompletion, getChecklistForPart } from '../services/referenceLibraryService';
 import { db, getActiveStorageUid, logMistakeToNotebook, recordStudyActivity, updateLessonProgress } from '../storage/db';
@@ -82,7 +71,20 @@ export function LessonRoomPage({
   onOpenVideoLibrary,
   onOpenVocabulary,
 }: Props) {
-  const lesson = useMemo(() => getLessonById(lessonId) || ALL_LESSONS[0], [lessonId]);
+  const qb = getProtectedQuestionBanks();
+  const DIAGNOSTIC_QUESTIONS = qb.diagnostic;
+  const READING_PART1_BANK = qb.readingPart1;
+  const READING_PART2_TASKS = qb.readingPart2;
+  const READING_PART3_TASKS = qb.readingPart3;
+  const READING_PART4_TASKS = qb.readingPart4;
+  const WRITING_PART1_SETS = qb.writingPart1Sets;
+  const WRITING_PART2_PROMPTS = qb.writingPart2Prompts;
+  const WRITING_PART3_SETS = qb.writingPart3Sets;
+  const WRITING_PART4_FORMAL = qb.writingPart4Formal;
+  const WRITING_PART4_INFORMAL = qb.writingPart4Informal;
+  const PAIRED_EMAIL_SCENARIOS = qb.pairedEmailScenarios;
+  const VOCABULARY_ENTRIES = getProtectedVocabulary();
+  const lesson = useMemo(() => getProtectedLesson(lessonId) || getProtectedLessons()[0], [lessonId]);
   const speech = useSpeechSynthesis(lesson);
   const [showAudioPlayer, setShowAudioPlayer] = useState(false);
   const [tab, setTab] = useState<LessonTab>('teach');

@@ -16,6 +16,10 @@ import { StudyPlanPage } from '../pages/StudyPlanPage';
 import { VocabularyLibraryPage } from '../pages/VocabularyLibraryPage';
 import { WritingWorkshopPage } from '../pages/WritingWorkshopPage';
 import {
+  hasProtectedCourseBundle,
+  subscribeProtectedContent,
+} from '../services/protectedContentStore';
+import {
   getInstallPromptDismissed,
   markInstallPromptHandled,
   updateLastActive,
@@ -62,7 +66,15 @@ export default function ProtectedWorkspace({
   } = useAuth();
 
   const [showInstallModal, setShowInstallModal] = useState(false);
+  const [bundleReady, setBundleReady] = useState(() => hasProtectedCourseBundle());
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+
+  useEffect(() => {
+    setBundleReady(hasProtectedCourseBundle());
+    return subscribeProtectedContent(() => {
+      setBundleReady(hasProtectedCourseBundle());
+    });
+  }, []);
 
   useEffect(() => {
     if (status === 'authorized' && studentProfile) {
@@ -74,7 +86,7 @@ export default function ProtectedWorkspace({
     }
   }, [status, studentProfile, isInstalled]);
 
-  if (status !== 'authorized' || !session?.approved || !studentProfile) {
+  if (status !== 'authorized' || !session?.approved || !studentProfile || !bundleReady) {
     return null;
   }
 

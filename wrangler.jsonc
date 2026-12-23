@@ -16,7 +16,23 @@
       "id": "5c7d441e62ef49519a1787204fcccd12"
     }
   ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "STUDENT_DEVICE_DO",
+        "class_name": "StudentDeviceDO"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["StudentDeviceDO"]
+    }
+  ],
   "vars": {
-    "NODE_ENV": "production"
+    "NODE_ENV": "production",
+    "DEVICE_ENFORCEMENT_MODE": "observe",
+    "REQUIRE_ENROLLMENT_CODE": "true"
   }
 }

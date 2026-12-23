@@ -18,7 +18,11 @@ import { validateBackupPayload } from './scoring';
 
 import firebaseConfig from '../../firebase-applet-config.json';
 import { type KVNamespaceLike, type WorkerApiEnv } from '../../server/api';
+import { getProtectedCourseBundle } from '../../server/courseContent';
 import type { JwkKey } from '../../server/firebaseJwt';
+import { setProtectedCourseBundle } from '../services/protectedContentStore';
+
+setProtectedCourseBundle(getProtectedCourseBundle());
 
 function createMemoryKv(): KVNamespaceLike {
   const store = new Map<string, string>();
@@ -181,19 +185,34 @@ describe('AI-Free Cloudflare Worker / Express API Handler', () => {
     assert.equal(licensedRes.status, 200);
     assert.equal(((await licensedRes.json()) as { mode: string }).mode, 'licensed');
 
-    const demoRes = await handleApiRequest(
-      new Request('https://engi.example.com/api/licence/verify', {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ code: 'ENGI-DEMO-2026' }),
-      }),
-      baseEnv
-    );
-    assert.equal(demoRes.status, 200);
-    assert.equal(((await demoRes.json()) as { mode: string }).mode, 'demo');
+    // Hardcoded demo shortcuts must be rejected (503 when unconfigured, 401 when secret is set)
+    for (const demoCode of ['ENGI-DEMO-2026', 'ICAP-ECS-TRIAL', 'ENGI-PREVIEW']) {
+      const unconfiguredRes = await handleApiRequest(
+        new Request('https://engi.example.com/api/licence/verify', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ code: demoCode }),
+        }),
+        baseEnv
+      );
+      assert.equal(unconfiguredRes.status, 503);
+
+      const rejectedRes = await handleApiRequest(
+        new Request('https://engi.example.com/api/licence/verify', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ code: demoCode }),
+        }),
+        { ...baseEnv, ENGI_LICENCE_SECRET: 'SECRET-CODE-99' }
+      );
+      assert.equal(rejectedRes.status, 401);
+    }
 
     const badLicence = await handleApiRequest(
       new Request('https://engi.example.com/api/licence/verify', {
@@ -204,7 +223,7 @@ describe('AI-Free Cloudflare Worker / Express API Handler', () => {
         },
         body: JSON.stringify({ code: 'WRONG-CODE' }),
       }),
-      baseEnv
+      { ...baseEnv, ENGI_LICENCE_SECRET: 'SECRET-CODE-99' }
     );
     assert.equal(badLicence.status, 401);
 

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { getProtectedCourseBundle } from '../../server/courseContent';
 import { VOCABULARY_ENTRIES } from '../content/vocabulary';
+import { setProtectedCourseBundle } from '../services/protectedContentStore';
 import { generateStudyRecommendations } from '../services/studyPlannerService';
 import {
   VOCABULARY_PRACTICE_FORMATS,
@@ -23,6 +25,8 @@ import {
 import type { VocabularyProgressRecord } from '../types';
 import { validateBackupPayload } from './scoring';
 import { validateVocabularyDataset } from './vocabularyValidation';
+
+setProtectedCourseBundle(getProtectedCourseBundle());
 
 describe('ICAP ECS Vocabulary Dataset & Validation', () => {
   it('validates >= 1,000 unique normalised vocabulary entries across all categories with zero errors', () => {

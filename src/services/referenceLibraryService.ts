@@ -1,16 +1,13 @@
-import {
-  WRITING_REFERENCE_ITEMS,
-  WRITING_SELF_CHECKLIST,
-  type ReferenceItem,
-} from '../content/reference-library/writingReferences';
+import type { ReferenceItem } from '../content/reference-library/writingReferences';
 import type { ReferenceCategory, WritingSelfChecklistItem } from '../types';
+import { getProtectedWritingReferences } from './protectedContentStore';
 
 export function filterReferenceItems(
   query: string,
   category: ReferenceCategory | 'all' = 'all'
 ): ReferenceItem[] {
   const q = query.trim().toLowerCase();
-  return WRITING_REFERENCE_ITEMS.filter((item) => {
+  return getProtectedWritingReferences().items.filter((item) => {
     if (category !== 'all' && item.category !== category) return false;
     if (!q) return true;
     const haystack = [
@@ -28,7 +25,7 @@ export function filterReferenceItems(
 }
 
 export function getChecklistForPart(part: 1 | 2 | 3 | 4): WritingSelfChecklistItem[] {
-  return WRITING_SELF_CHECKLIST[part];
+  return getProtectedWritingReferences().selfChecklist[part] ?? [];
 }
 
 export function computeChecklistCompletion(

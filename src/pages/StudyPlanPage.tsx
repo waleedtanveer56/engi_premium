@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { VocabularyLaunchOptions } from '../App';
-import { ALL_LESSONS } from '../content/lessons';
+import { getProtectedLessons } from '../services/protectedContentStore';
 import { EIGHT_WEEK_PLAN } from '../content/modules';
 import { generateStudyRecommendations } from '../services/studyPlannerService';
 import { db } from '../storage/db';
@@ -420,7 +420,7 @@ export function StudyPlanPage({
       <div className="space-y-4">
         {EIGHT_WEEK_PLAN.map((week) => {
           const weekLessons = week.lessonIds
-            .map((id) => ALL_LESSONS.find((l) => l.id === id))
+            .map((id) => getProtectedLessons().find((l) => l.id === id))
             .filter((l): l is NonNullable<typeof l> => Boolean(l));
 
           const completedInWeek = weekLessons.filter((l) => progressMap[l.id]?.mastered).length;

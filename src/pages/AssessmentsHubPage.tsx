@@ -16,7 +16,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { ALL_MOCKS } from '../content/mocks';
+import { getProtectedMocks } from '../services/protectedContentStore';
 import { OFFICIAL_ICAP_ECS_GUIDE, TERM_TESTS } from '../content/modules';
 import { db } from '../storage/db';
 import type { ActiveExamSession, MockAttemptRecord } from '../types';
@@ -44,7 +44,7 @@ export function AssessmentsHubPage({ onStartExam }: Props) {
     load();
   }, []);
 
-  const mockComparisonData = ALL_MOCKS.map((m) => {
+  const mockComparisonData = getProtectedMocks().map((m) => {
     const latest = attempts.find((a) => a.mockId === m.id);
     return {
       name: `Mock ${m.number}`,
@@ -90,7 +90,7 @@ export function AssessmentsHubPage({ onStartExam }: Props) {
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          {ALL_MOCKS.map((mock) => {
+          {getProtectedMocks().map((mock) => {
             const latest = attempts.find((a) => a.mockId === mock.id);
             const inProgress = activeSessions[mock.id];
             return (

@@ -17,6 +17,8 @@ import {
   WRITING_PART4_FORMAL,
   WRITING_PART4_INFORMAL,
 } from '../content/question-banks/writingPrompts';
+import { getProtectedCourseBundle } from '../../server/courseContent';
+import { setProtectedCourseBundle } from '../services/protectedContentStore';
 import { generateStudyRecommendations } from '../services/studyPlannerService';
 import { getLocalDateKey, shiftLocalDateKey } from './date';
 import {
@@ -35,6 +37,8 @@ import {
   selectDailyQuestions,
   validateBackupPayload,
 } from './scoring';
+
+setProtectedCourseBundle(getProtectedCourseBundle());
 
 describe('Engi Premium Scoring & Utility Logic', () => {
   it('counts words accurately and checks strict word limits', () => {

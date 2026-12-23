@@ -4,14 +4,20 @@ import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { authenticateApprovedRequest, handleApiRequest, type WorkerApiEnv } from './server/api.ts';
+import {
+  authenticateDeviceRequest,
+  handleApiRequest,
+  type WorkerApiEnv,
+} from './server/api.ts';
 import { createLocalFileKV } from './server/localKv.ts';
+import { createInMemoryDeviceDONamespace } from './server/studentDeviceDO.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
 const localKv = createLocalFileKV();
+const localDeviceDO = createInMemoryDeviceDONamespace();
 
 function buildServerEnv(): WorkerApiEnv {
   return {
@@ -20,8 +26,10 @@ function buildServerEnv(): WorkerApiEnv {
     YOUTUBE_API_KEY: process.env.YOUTUBE_API_KEY,
     FIREBASE_PROJECT_ID: process.env.FIREBASE_PROJECT_ID,
     ADMIN_EMAILS: process.env.ADMIN_EMAILS,
-    ADMIN_API_SECRET: process.env.ADMIN_API_SECRET,
+    DEVICE_ENFORCEMENT_MODE: process.env.DEVICE_ENFORCEMENT_MODE || 'observe',
+    REQUIRE_ENROLLMENT_CODE: process.env.REQUIRE_ENROLLMENT_CODE,
     APPROVED_STUDENTS_KV: localKv,
+    STUDENT_DEVICE_DO: localDeviceDO,
   };
 }
 
@@ -58,12 +66,12 @@ async function createApp() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
 
-  // Protect private course PDFs/resources under /assets/aistudio/*
+  // Protect private course PDFs/resources under /assets/aistudio/* with full device verification
   const privateAssetsBaseDir = path.resolve(__dirname, 'public', 'assets', 'aistudio');
   app.get('/assets/aistudio/*', async (req, res) => {
     try {
       const webReq = buildWebRequest(req);
-      const auth = await authenticateApprovedRequest(webReq, buildServerEnv());
+      const auth = await authenticateDeviceRequest(webReq, buildServerEnv());
       if (!auth.ok) {
         res.status(auth.response.status);
         auth.response.headers.forEach((value, key) => res.setHeader(key, value));
@@ -77,6 +85,8 @@ async function createApp() {
         res.status(404).json({ ok: false, error: 'Resource not found.' });
         return;
       }
+      res.setHeader('cache-control', 'private, no-store');
+      res.setHeader('x-content-type-options', 'nosniff');
       res.sendFile(resolvedPath);
     } catch {
       res.status(500).json({ ok: false, error: 'Unable to serve private resource.' });

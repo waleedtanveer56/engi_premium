@@ -28,9 +28,8 @@ import type { VocabularyLaunchOptions } from '../App';
 import type { AppRoute } from '../components/AppShell';
 import { WhatsAppChannelCard } from '../components/WhatsAppChannelCard';
 import { YouTubeChannelCard } from '../components/YouTubeChannelCard';
-import { ALL_LESSONS } from '../content/lessons';
 import { MODULES, OFFICIAL_ICAP_ECS_GUIDE } from '../content/modules';
-import { VOCABULARY_ENTRIES } from '../content/vocabulary';
+import { getProtectedLessons, getProtectedVocabulary } from '../services/protectedContentStore';
 import {
   computeVocabularyStats,
   getCategoryLabel,
@@ -153,7 +152,7 @@ export function DashboardPage({
     [data.lessonProgress]
   );
 
-  const completionPercent = Math.round((masteredCount / ALL_LESSONS.length) * 100);
+  const completionPercent = Math.round((masteredCount / (getProtectedLessons().length || 34)) * 100);
 
   const streakDays = useMemo(
     () => computeStudyStreak(data.studyActivity.map((s) => s.date)),
@@ -240,9 +239,9 @@ export function DashboardPage({
   const nextLesson = useMemo(() => {
     const masteredIds = new Set(data.lessonProgress.filter((p) => p.mastered).map((p) => p.lessonId));
     if (!diagnosticReport && !masteredIds.has(2)) {
-      return ALL_LESSONS.find((l) => l.id === 1 && !masteredIds.has(1)) || ALL_LESSONS[1];
+      return getProtectedLessons().find((l) => l.id === 1 && !masteredIds.has(1)) || getProtectedLessons()[1];
     }
-    return ALL_LESSONS.find((l) => !masteredIds.has(l.id)) || ALL_LESSONS[33];
+    return getProtectedLessons().find((l) => !masteredIds.has(l.id)) || getProtectedLessons()[33];
   }, [data.lessonProgress, diagnosticReport]);
 
   const currentModule = useMemo(
@@ -270,7 +269,7 @@ export function DashboardPage({
   const vocabStats = useMemo(
     () =>
       computeVocabularyStats(
-        VOCABULARY_ENTRIES,
+        getProtectedVocabulary(),
         new Map(Object.entries(data.vocabProgress)),
         data.vocabSavedIds,
         data.quizAttempts
@@ -279,7 +278,7 @@ export function DashboardPage({
   );
 
   const wordOfTheDay = useMemo(
-    () => getWordOfTheDay(VOCABULARY_ENTRIES, getLocalDateKey()),
+    () => getWordOfTheDay(getProtectedVocabulary(), getLocalDateKey()),
     []
   );
 

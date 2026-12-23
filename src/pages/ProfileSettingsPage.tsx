@@ -3,6 +3,7 @@ import {
   Download,
   FileText,
   KeyRound,
+  Laptop,
   LogOut,
   Moon,
   ShieldCheck,
@@ -11,6 +12,7 @@ import {
   Upload,
 } from 'lucide-react';
 import React, { useRef, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { OFFICIAL_ICAP_ECS_GUIDE } from '../content/modules';
 import { usePWAInstall } from '../hooks/usePWAInstall';
@@ -43,7 +45,10 @@ interface Props {
 
 export function ProfileSettingsPage({ profile, resources = [], onProfileUpdate, onLogout }: Props) {
   const { theme, setTheme } = useTheme();
+  const { deviceInfo, registerCurrentDevice } = useAuth();
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const [enrollingDevice, setEnrollingDevice] = useState(false);
+  const [deviceFeedback, setDeviceFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Profile form
   const [fullName, setFullName] = useState(profile.fullName);
@@ -57,6 +62,27 @@ export function ProfileSettingsPage({ profile, resources = [], onProfileUpdate, 
   const [accessCode, setAccessCode] = useState('');
   const [licenceMsg, setLicenceMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [verifyingCode, setVerifyingCode] = useState(false);
+
+  const handleVoluntaryEnroll = async () => {
+    setEnrollingDevice(true);
+    setDeviceFeedback(null);
+    try {
+      const res = await registerCurrentDevice();
+      if (res.ok) {
+        setDeviceFeedback({
+          ok: true,
+          text: 'This browser is now registered to your account with a hardware-backed security key.',
+        });
+      } else {
+        setDeviceFeedback({
+          ok: false,
+          text: res.message || 'Unable to register this device right now.',
+        });
+      }
+    } finally {
+      setEnrollingDevice(false);
+    }
+  };
 
   // Private resources download
   const [downloadingResourceId, setDownloadingResourceId] = useState<string | null>(null);
@@ -434,7 +460,7 @@ export function ProfileSettingsPage({ profile, resources = [], onProfileUpdate, 
               Install Engi Premium App (PWA)
             </h2>
             <p className="text-xs text-[#A7A29A] leading-relaxed">
-              Install to your phone or computer home screen for full-screen focus and offline access to all 34 lectures and fixed-answer drills.
+              Install to your phone or computer home screen for full-screen focus and fast loading. Protected course content, assessments, and PDF resources require an active verified online connection to confirm your account and device.
             </p>
           </div>
           {isInstalled ? (
@@ -460,6 +486,48 @@ export function ProfileSettingsPage({ profile, resources = [], onProfileUpdate, 
         )}
       </section>
 
+      {/* Registered Device & Active Session Status */}
+      {deviceInfo && (
+        <section className="bg-[#18191C] border border-[#303034] rounded-2xl p-6 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <h2 className="font-display text-xl font-semibold text-[#F2EBDD] inline-flex items-center gap-2">
+                <Laptop className="w-5 h-5 text-[#D6B15A]" />
+                Registered Device
+              </h2>
+              <p className="text-xs text-[#A7A29A] leading-relaxed">
+                {deviceInfo.hasRegisteredDevice
+                  ? `Bound to ${deviceInfo.registeredDeviceLabel || deviceInfo.detectedDeviceLabel}. Switching devices requires an administrator reset.`
+                  : 'This browser is not bound yet. You can register this browser now so your account stays protected.'}
+              </p>
+            </div>
+            {deviceInfo.hasRegisteredDevice ? (
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#43A779] shrink-0">
+                <CheckCircle2 className="w-4 h-4" />
+                Verified Device
+              </span>
+            ) : (
+              deviceInfo.enforcementMode !== 'off' &&
+              !deviceInfo.requireEnrollmentCode && (
+                <button
+                  type="button"
+                  onClick={() => void handleVoluntaryEnroll()}
+                  disabled={enrollingDevice || !deviceInfo.cryptoSupported}
+                  className="px-4 py-2 rounded-xl bg-[#D6B15A] text-[#090A0D] font-semibold text-xs hover:bg-[#E8D19A] disabled:opacity-60 shrink-0 cursor-pointer"
+                >
+                  {enrollingDevice ? 'Registering...' : 'Register This Browser'}
+                </button>
+              )
+            )}
+          </div>
+          {deviceFeedback && (
+            <p className={`text-xs ${deviceFeedback.ok ? 'text-[#43A779]' : 'text-[#CF6666]'}`}>
+              {deviceFeedback.text}
+            </p>
+          )}
+        </section>
+      )}
+
       {/* Access & Licence Verification */}
       <section className="bg-[#18191C] border border-[#303034] rounded-2xl p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -469,8 +537,7 @@ export function ProfileSettingsPage({ profile, resources = [], onProfileUpdate, 
               Access & Licence Status
             </h2>
             <p className="text-xs text-[#A7A29A] mt-0.5">
-              Current mode: <span className="text-[#E8D19A] font-medium">{licence.planName}</span>
-              {licence.mode === 'demo' && ' (Evaluation access — distinct from commercial verified licensing)'}
+              Current status: <span className="text-[#E8D19A] font-medium">{licence.planName}</span>
             </p>
           </div>
         </div>
@@ -480,7 +547,7 @@ export function ProfileSettingsPage({ profile, resources = [], onProfileUpdate, 
             type="text"
             value={accessCode}
             onChange={(e) => setAccessCode(e.target.value)}
-            placeholder="Enter access code (e.g. ENGI-DEMO-2026)"
+            placeholder="Enter commercial licence code"
             className="flex-1 bg-[#111214] border border-[#303034] rounded-lg px-3.5 py-2 text-sm font-mono text-[#F2EBDD] placeholder-[#A7A29A] focus:outline-none focus:border-[#D6B15A]"
           />
           <button
