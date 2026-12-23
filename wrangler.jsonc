@@ -30,10 +30,12 @@
       "new_sqlite_classes": ["StudentDeviceDO"]
     }
   ],
+  {
   "vars": {
-    "NODE_ENV": "production",
     "DEVICE_ENFORCEMENT_MODE": "observe",
-    "REQUIRE_ENROLLMENT_CODE": "true",
-    "REQUIRE_ADMIN_DEVICE": "true"
-  }
+    "NODE_ENV": "production",
+    "REQUIRE_ADMIN_DEVICE": "true",
+    "REQUIRE_ENROLLMENT_CODE": "true"
+  },
+}
 }
