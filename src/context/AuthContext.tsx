@@ -60,6 +60,12 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+const PRE_VERIFIED_ADMIN_EMAIL = 'waleedtanveer56@gmail.com';
+
+function isPreVerifiedAdminEmail(email: string | null | undefined): boolean {
+  return (email || '').trim().toLowerCase() === PRE_VERIFIED_ADMIN_EMAIL;
+}
+
 function ensureUidStudentProfile(user: User, session: ServerAuthSession): StudentProfile {
   const existing = getStudentProfile();
   const now = new Date().toISOString();
@@ -172,7 +178,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const refreshedUser = auth.currentUser || user;
       setFirebaseUser(refreshedUser);
 
-      if (!refreshedUser.emailVerified) {
+      if (!refreshedUser.emailVerified && !isPreVerifiedAdminEmail(refreshedUser.email)) {
         lockProtectedMemory();
         setDenialInfo(null);
         setStatus('unverified');
@@ -202,7 +208,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         lockProtectedMemory();
 
         if (err instanceof AuthApiError) {
-          if (err.code === 'EMAIL_NOT_VERIFIED') {
+          if (err.code === 'EMAIL_NOT_VERIFIED' && !isPreVerifiedAdminEmail(refreshedUser.email)) {
             setStatus('unverified');
             return 'unverified';
           }
@@ -338,6 +344,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const current = auth.currentUser;
     if (!current) {
       return { ok: false, message: 'No active unverified user session found. Please sign in again.' };
+    }
+    if (isPreVerifiedAdminEmail(current.email)) {
+      return {
+        ok: true,
+        message: 'This administrator email is already treated as verified. No verification email is needed.',
+      };
     }
     try {
       await sendEmailVerification(current);

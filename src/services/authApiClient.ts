@@ -150,20 +150,36 @@ export async function authenticatedFetch(
 }
 
 export async function verifyServerSession(forceRefreshToken = false): Promise<ServerAuthSession> {
-  const token = await getFreshBearerToken(forceRefreshToken);
-  const response = await fetch('/api/auth/session', {
-    method: 'GET',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Cache-Control': 'no-store',
-    },
-  });
-
-  const data = (await response.json()) as Partial<ServerAuthSession> & {
-    code?: string;
-    error?: string;
-    email?: string;
+  const sendVerify = async (token: string) => {
+    const response = await fetch('/api/auth/session', {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Cache-Control': 'no-store',
+      },
+    });
+    const data = (await response.json()) as Partial<ServerAuthSession> & {
+      code?: string;
+      error?: string;
+      email?: string;
+    };
+    return { response, data };
   };
+
+  let token = await getFreshBearerToken(forceRefreshToken);
+  let { response, data } = await sendVerify(token);
+
+  if (response.status === 403 && data.code === 'EMAIL_NOT_VERIFIED' && auth.currentUser) {
+    try {
+      await auth.currentUser.reload();
+      if (auth.currentUser.emailVerified) {
+        token = await getFreshBearerToken(true);
+        ({ response, data } = await sendVerify(token));
+      }
+    } catch {
+      // Fall through to standard error handling below
+    }
+  }
 
   if (!response.ok || !data.ok || !data.approved) {
     throw new AuthApiError(

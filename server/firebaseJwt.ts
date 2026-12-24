@@ -57,6 +57,8 @@ export interface VerifyFirebaseTokenOptions {
   nowSeconds?: number;
   jwks?: JwkKey[];
   fetchJwks?: () => Promise<JwkKey[]>;
+  /** Exact normalized emails explicitly pre-verified by server configuration */
+  exemptUnverifiedEmails?: Set<string>;
 }
 
 const FIREBASE_JWK_URL =
@@ -295,7 +297,10 @@ export async function verifyFirebaseIdToken(
 
   const normalizedEmail = normalizeEmail(payload.email);
 
-  if (payload.email_verified !== true) {
+  const emailVerified = payload.email_verified === true;
+  const isExempt = Boolean(options.exemptUnverifiedEmails?.has(normalizedEmail));
+
+  if (!emailVerified && !isExempt) {
     throw new FirebaseTokenVerificationError(
       'EMAIL_NOT_VERIFIED',
       'Your email address has not been verified yet. Please verify your email before entering Engi Premium.',
@@ -310,7 +315,7 @@ export async function verifyFirebaseIdToken(
     aud: payload.aud,
     sub: payload.sub,
     email: normalizedEmail,
-    email_verified: true,
+    email_verified: emailVerified,
     iat: payload.iat,
     exp: payload.exp,
   } as FirebaseJwtClaims;

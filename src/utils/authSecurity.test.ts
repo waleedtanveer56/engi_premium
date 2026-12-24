@@ -507,4 +507,102 @@ describe('Firebase ID Token + Cloudflare KV Allowlist Security', () => {
     );
     assert.equal(selfRevoke.status, 400);
   });
+
+  it('allows the designated primary admin email without email verification while enforcing strict checks for everyone else', async () => {
+    const { jwk, privateKey } = await generateRsaFixture();
+    const { privateKey: wrongKey } = await generateRsaFixture('wrong-kid');
+    const kv = createMemoryKv();
+    const now = Math.floor(Date.now() / 1000);
+
+    const env = {
+      APPROVED_STUDENTS_KV: kv,
+      ADMIN_EMAILS: 'secondary.admin@example.com',
+      ASSETS: createWorkerAssetsMock(),
+      tokenVerifierOptions: { jwks: [jwk], nowSeconds: now },
+    };
+
+    // Valid Firebase-signed token for primary admin with email_verified: false (mixed case)
+    const primaryAdminToken = await signTestJwt(privateKey, {
+      sub: 'uid-primary-admin',
+      email: 'WaleedTanveer56@Gmail.com',
+      email_verified: false,
+    });
+
+    const sessionRes = await worker.fetch(
+      new Request('https://engi.example.com/api/auth/session', {
+        headers: { authorization: `Bearer ${primaryAdminToken}` },
+      }),
+      env
+    );
+    assert.equal(sessionRes.status, 200);
+    const sessionBody = (await sessionRes.json()) as {
+      ok: boolean;
+      emailVerified: boolean;
+      approved: boolean;
+      isAdmin: boolean;
+      user: { email: string };
+    };
+    assert.equal(sessionBody.ok, true);
+    assert.equal(sessionBody.emailVerified, true);
+    assert.equal(sessionBody.approved, true);
+    assert.equal(sessionBody.isAdmin, true);
+    assert.equal(sessionBody.user.email, 'waleedtanveer56@gmail.com');
+
+    // Primary admin can reach admin allowlist and protected PDFs immediately
+    const allowlistRes = await worker.fetch(
+      new Request('https://engi.example.com/api/admin/allowlist', {
+        headers: { authorization: `Bearer ${primaryAdminToken}` },
+      }),
+      env
+    );
+    assert.equal(allowlistRes.status, 200);
+
+    const pdfRes = await worker.fetch(
+      new Request('https://engi.example.com/assets/aistudio/faqs_390712b9.pdf', {
+        headers: { authorization: `Bearer ${primaryAdminToken}` },
+      }),
+      env
+    );
+    assert.equal(pdfRes.status, 200);
+
+    // Other admin emails with email_verified: false MUST still be rejected with 403 EMAIL_NOT_VERIFIED
+    const secondaryAdminToken = await signTestJwt(privateKey, {
+      sub: 'uid-secondary-admin',
+      email: 'secondary.admin@example.com',
+      email_verified: false,
+    });
+    const secondaryRes = await worker.fetch(
+      new Request('https://engi.example.com/api/auth/session', {
+        headers: { authorization: `Bearer ${secondaryAdminToken}` },
+      }),
+      env
+    );
+    assert.equal(secondaryRes.status, 403);
+    assert.equal(((await secondaryRes.json()) as { code: string }).code, 'EMAIL_NOT_VERIFIED');
+
+    // Primary admin with invalid signature or expired token MUST still be rejected with 401
+    const forgedAdminToken = await signTestJwt(
+      wrongKey,
+      { sub: 'uid-primary-admin', email: 'waleedtanveer56@gmail.com', email_verified: false },
+      { kid: 'firebase-kid-1' }
+    );
+    const forgedRes = await worker.fetch(
+      new Request('https://engi.example.com/api/auth/session', {
+        headers: { authorization: `Bearer ${forgedAdminToken}` },
+      }),
+      env
+    );
+    assert.equal(forgedRes.status, 401);
+
+    // Disabled primary admin in KV is still blocked with 403 ACCOUNT_DISABLED
+    await kv.put('disabled_email:waleedtanveer56@gmail.com', new Date().toISOString());
+    const disabledRes = await worker.fetch(
+      new Request('https://engi.example.com/api/auth/session', {
+        headers: { authorization: `Bearer ${primaryAdminToken}` },
+      }),
+      env
+    );
+    assert.equal(disabledRes.status, 403);
+    assert.equal(((await disabledRes.json()) as { code: string }).code, 'ACCOUNT_DISABLED');
+  });
 });
