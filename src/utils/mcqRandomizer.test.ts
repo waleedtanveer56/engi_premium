@@ -10,8 +10,6 @@ import {
   DIAGNOSTIC_QUESTIONS,
 } from '../content/question-banks/coreQuestionBank';
 import { READING_PART1_BANK } from '../content/question-banks/readingTasks';
-import { getProtectedCourseBundle } from '../../server/courseContent';
-import { setProtectedCourseBundle } from '../services/protectedContentStore';
 import { buildVocabularyPracticeSession } from '../services/vocabularyQuizService';
 import type { MCQQuestion } from '../types';
 import {
@@ -28,8 +26,6 @@ import {
   toDisplayedOptionIndex,
   toOriginalOptionIndex,
 } from './mcqRandomizer';
-
-setProtectedCourseBundle(getProtectedCourseBundle());
 
 function makeSeededRng(seed: number): () => number {
   let state = seed >>> 0 || 1;

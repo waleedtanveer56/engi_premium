@@ -158,7 +158,7 @@ export function getLicenceStatus(): LicenceStatus {
   }
   return {
     active: true,
-    mode: 'licensed',
+    mode: 'demo',
     planName: 'Engi Premium — Verified Student Access',
   };
 }

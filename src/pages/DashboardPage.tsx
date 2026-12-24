@@ -14,14 +14,23 @@ import {
   Target,
   TrendingUp,
 } from 'lucide-react';
-import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
-const WeeklyStudyChart = lazy(() => import('../components/charts/WeeklyStudyChart'));
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import type { VocabularyLaunchOptions } from '../App';
 import type { AppRoute } from '../components/AppShell';
 import { WhatsAppChannelCard } from '../components/WhatsAppChannelCard';
 import { YouTubeChannelCard } from '../components/YouTubeChannelCard';
+import { ALL_LESSONS } from '../content/lessons';
 import { MODULES, OFFICIAL_ICAP_ECS_GUIDE } from '../content/modules';
-import { getProtectedLessons, getProtectedVocabulary } from '../services/protectedContentStore';
+import { VOCABULARY_ENTRIES } from '../content/vocabulary';
 import {
   computeVocabularyStats,
   getCategoryLabel,
@@ -144,7 +153,7 @@ export function DashboardPage({
     [data.lessonProgress]
   );
 
-  const completionPercent = Math.round((masteredCount / (getProtectedLessons().length || 34)) * 100);
+  const completionPercent = Math.round((masteredCount / ALL_LESSONS.length) * 100);
 
   const streakDays = useMemo(
     () => computeStudyStreak(data.studyActivity.map((s) => s.date)),
@@ -231,9 +240,9 @@ export function DashboardPage({
   const nextLesson = useMemo(() => {
     const masteredIds = new Set(data.lessonProgress.filter((p) => p.mastered).map((p) => p.lessonId));
     if (!diagnosticReport && !masteredIds.has(2)) {
-      return getProtectedLessons().find((l) => l.id === 1 && !masteredIds.has(1)) || getProtectedLessons()[1];
+      return ALL_LESSONS.find((l) => l.id === 1 && !masteredIds.has(1)) || ALL_LESSONS[1];
     }
-    return getProtectedLessons().find((l) => !masteredIds.has(l.id)) || getProtectedLessons()[33];
+    return ALL_LESSONS.find((l) => !masteredIds.has(l.id)) || ALL_LESSONS[33];
   }, [data.lessonProgress, diagnosticReport]);
 
   const currentModule = useMemo(
@@ -261,7 +270,7 @@ export function DashboardPage({
   const vocabStats = useMemo(
     () =>
       computeVocabularyStats(
-        getProtectedVocabulary(),
+        VOCABULARY_ENTRIES,
         new Map(Object.entries(data.vocabProgress)),
         data.vocabSavedIds,
         data.quizAttempts
@@ -270,7 +279,7 @@ export function DashboardPage({
   );
 
   const wordOfTheDay = useMemo(
-    () => getWordOfTheDay(getProtectedVocabulary(), getLocalDateKey()),
+    () => getWordOfTheDay(VOCABULARY_ENTRIES, getLocalDateKey()),
     []
   );
 
@@ -519,13 +528,23 @@ export function DashboardPage({
           </div>
 
           <div className="h-52 w-full">
-            <Suspense
-              fallback={
-                <div className="h-full w-full rounded-xl border border-[#303034] bg-[#111214]/50 animate-pulse" />
-              }
-            >
-              <WeeklyStudyChart data={weeklyChartData} />
-            </Suspense>
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={weeklyChartData} margin={{ top: 8, right: 8, left: -24, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--engi-border)" vertical={false} />
+                <XAxis dataKey="label" stroke="var(--engi-text-secondary)" tick={{ fill: 'var(--engi-text-secondary)', fontSize: 11 }} />
+                <YAxis stroke="var(--engi-text-secondary)" tick={{ fill: 'var(--engi-text-secondary)', fontSize: 11 }} allowDecimals={false} />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: 'var(--engi-bg-card)',
+                    borderColor: 'var(--engi-border)',
+                    borderRadius: '10px',
+                    color: 'var(--engi-text-primary)',
+                    fontSize: '12px',
+                  }}
+                />
+                <Bar dataKey="minutes" name="Minutes" fill="var(--engi-gold-solid)" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
           </div>
 
           <p className="text-xs text-[#A7A29A]">

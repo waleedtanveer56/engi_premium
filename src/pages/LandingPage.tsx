@@ -52,7 +52,7 @@ const FAQS = [
   },
   {
     q: 'Does Engi Premium work offline once installed?',
-    a: 'You can install Engi Premium to your phone or desktop for fast, full-screen app loading, and your study progress is stored privately in your browser. Protected lectures, question banks, and PDF resources require an online connection to verify your approved student account and registered device.',
+    a: 'Yes. After installing the app to your phone or desktop, all 34 lectures, the Knowledge Base, Writing Workshop, Reference Library, rule-based Study Planner, Practice Arena drills, and timed mock tests work 100% offline with progress saved privately on your device.',
   },
   {
     q: 'Is Engi Premium affiliated with ICAP or the British Council?',

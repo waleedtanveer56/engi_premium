@@ -13,8 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { VOCABULARY_CATEGORY_META } from '../utils/contentMeta';
-import { getProtectedVocabulary } from '../services/protectedContentStore';
+import { VOCABULARY_CATEGORY_META, VOCABULARY_ENTRIES } from '../content/vocabulary';
 import { cancelGlobalSpeech, pickBestVoice } from '../services/speechService';
 import {
   VOCABULARY_ECS_SKILLS,
@@ -178,21 +177,21 @@ export function VocabularyLibraryPage({
   }, [category, level, pos, ecsTag, statusFilter, letter]);
 
   const stats = useMemo(
-    () => computeVocabularyStats(getProtectedVocabulary(), progressMap, savedSet, quizAttempts),
+    () => computeVocabularyStats(VOCABULARY_ENTRIES, progressMap, savedSet, quizAttempts),
     [progressMap, savedSet, quizAttempts]
   );
 
   const todayKey = useMemo(() => getLocalDateKey(), []);
-  const wordOfTheDay = useMemo(() => getWordOfTheDay(getProtectedVocabulary(), todayKey), [todayKey]);
+  const wordOfTheDay = useMemo(() => getWordOfTheDay(VOCABULARY_ENTRIES, todayKey), [todayKey]);
   const weeklyCollection = useMemo(
-    () => getVocabularyOfTheWeek(getProtectedVocabulary(), todayKey),
+    () => getVocabularyOfTheWeek(VOCABULARY_ENTRIES, todayKey),
     [todayKey]
   );
 
   const searchResults = useMemo(
     () =>
       searchAndFilterVocabulary(
-        getProtectedVocabulary(),
+        VOCABULARY_ENTRIES,
         {
           query: debouncedQuery,
           category,

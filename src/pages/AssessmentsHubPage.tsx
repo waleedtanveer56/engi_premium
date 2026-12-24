@@ -6,9 +6,17 @@ import {
   Play,
   RotateCcw,
 } from 'lucide-react';
-import { Suspense, lazy, useEffect, useState } from 'react';
-const MockComparisonChart = lazy(() => import('../components/charts/MockComparisonChart'));
-import { getProtectedMocks } from '../services/protectedContentStore';
+import { useEffect, useState } from 'react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { ALL_MOCKS } from '../content/mocks';
 import { OFFICIAL_ICAP_ECS_GUIDE, TERM_TESTS } from '../content/modules';
 import { db } from '../storage/db';
 import type { ActiveExamSession, MockAttemptRecord } from '../types';
@@ -36,7 +44,7 @@ export function AssessmentsHubPage({ onStartExam }: Props) {
     load();
   }, []);
 
-  const mockComparisonData = getProtectedMocks().map((m) => {
+  const mockComparisonData = ALL_MOCKS.map((m) => {
     const latest = attempts.find((a) => a.mockId === m.id);
     return {
       name: `Mock ${m.number}`,
@@ -82,7 +90,7 @@ export function AssessmentsHubPage({ onStartExam }: Props) {
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          {getProtectedMocks().map((mock) => {
+          {ALL_MOCKS.map((mock) => {
             const latest = attempts.find((a) => a.mockId === mock.id);
             const inProgress = activeSessions[mock.id];
             return (
@@ -169,13 +177,25 @@ export function AssessmentsHubPage({ onStartExam }: Props) {
 
         {hasAnyMockAttempt ? (
           <div className="h-64 w-full">
-            <Suspense
-              fallback={
-                <div className="h-full w-full rounded-xl border border-[#303034] bg-[#111214]/50 animate-pulse" />
-              }
-            >
-              <MockComparisonChart data={mockComparisonData} />
-            </Suspense>
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={mockComparisonData}>
+                <CartesianGrid stroke="var(--engi-border)" strokeDasharray="3 3" vertical={false} />
+                <XAxis dataKey="name" stroke="var(--engi-text-secondary)" tick={{ fill: 'var(--engi-text-secondary)' }} fontSize={12} />
+                <YAxis domain={[0, 100]} stroke="var(--engi-text-secondary)" tick={{ fill: 'var(--engi-text-secondary)' }} fontSize={12} />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: 'var(--engi-bg-card)',
+                    border: '1px solid var(--engi-border)',
+                    borderRadius: '10px',
+                    fontSize: '12px',
+                    color: 'var(--engi-text-primary)',
+                  }}
+                />
+                <Bar dataKey="Core" fill="var(--engi-gold-solid)" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="Reading" fill="var(--engi-success-solid)" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="WordCheck" name="Writing Word-Check" fill="var(--engi-chart-gold-light)" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
           </div>
         ) : (
           <div className="bg-[#111214] border border-[#303034] rounded-xl p-6 text-center text-xs text-[#A7A29A]">

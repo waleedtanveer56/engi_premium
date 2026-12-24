@@ -1,7 +1,7 @@
+import { ALL_LESSONS } from '../content/lessons';
+import { KB_CATEGORIES, KNOWLEDGE_BASE_ARTICLES } from '../content/knowledge-base';
 import { REVISION_CARDS } from '../content/modules';
 import type { KnowledgeBaseArticle, KnowledgeBaseCategory, Lesson, RevisionCard } from '../types';
-import { KB_CATEGORIES } from '../utils/contentMeta';
-import { getProtectedKnowledgeBaseArticles, getProtectedLessons } from './protectedContentStore';
 
 export interface KnowledgeSearchResult {
   type: 'article' | 'lesson' | 'revision';
@@ -61,7 +61,7 @@ export function getKnowledgeBaseCategoryLabel(category: KnowledgeBaseCategory): 
 }
 
 export function getKnowledgeBaseArticleById(id: string): KnowledgeBaseArticle | undefined {
-  return getProtectedKnowledgeBaseArticles().find((a) => a.id === id);
+  return KNOWLEDGE_BASE_ARTICLES.find((a) => a.id === id);
 }
 
 export function getPopularKnowledgeBaseArticles(): KnowledgeBaseArticle[] {
@@ -76,12 +76,11 @@ export function searchKnowledgeBase(
 ): KnowledgeSearchResult[] {
   const queryLower = rawQuery.trim().toLowerCase();
   const tokens = tokenize(rawQuery);
-  const allArticles = getProtectedKnowledgeBaseArticles();
 
   const filteredArticles =
     categoryFilter === 'all'
-      ? allArticles
-      : allArticles.filter((a) => a.category === categoryFilter);
+      ? KNOWLEDGE_BASE_ARTICLES
+      : KNOWLEDGE_BASE_ARTICLES.filter((a) => a.category === categoryFilter);
 
   if (!queryLower) {
     return filteredArticles.map((article) => ({
@@ -120,7 +119,7 @@ export function searchKnowledgeBase(
   }
 
   // Also search the 34 curriculum lessons when viewing all or matching skill category
-  for (const lesson of getProtectedLessons()) {
+  for (const lesson of ALL_LESSONS) {
     if (categoryFilter !== 'all') {
       const catMatch =
         (categoryFilter === 'grammar' && lesson.skill === 'grammar') ||

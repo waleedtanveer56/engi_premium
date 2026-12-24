@@ -14,8 +14,8 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { getProtectedLessons } from '../services/protectedContentStore';
-import { KB_CATEGORIES } from '../utils/contentMeta';
+import { ALL_LESSONS } from '../content/lessons';
+import { KB_CATEGORIES } from '../content/knowledge-base';
 import {
   getKnowledgeBaseArticleById,
   getKnowledgeBaseCategoryLabel,
@@ -97,7 +97,7 @@ export function KnowledgeBasePage({
 
   if (activeArticle) {
     const relatedLessons = activeArticle.relatedLessonIds
-      .map((id) => getProtectedLessons().find((l) => l.id === id))
+      .map((id) => ALL_LESSONS.find((l) => l.id === id))
       .filter((l): l is NonNullable<typeof l> => Boolean(l));
 
     return (

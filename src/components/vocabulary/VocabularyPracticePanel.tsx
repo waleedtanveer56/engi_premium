@@ -8,8 +8,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { VOCABULARY_CATEGORY_META } from '../../utils/contentMeta';
-import { getProtectedVocabulary } from '../../services/protectedContentStore';
+import { VOCABULARY_CATEGORY_META, VOCABULARY_ENTRIES } from '../../content/vocabulary';
 import {
   VOCABULARY_PRACTICE_FORMATS,
   buildVocabularyPracticeSession,
@@ -66,7 +65,7 @@ const LENGTH_OPTIONS: Array<{ count: 10 | 20 | 25 | 50; label: string; timed: bo
 ];
 
 export function VocabularyPracticePanel({
-  entries = getProtectedVocabulary(),
+  entries = VOCABULARY_ENTRIES,
   progressMap,
   savedSet,
   initialFormat = 'mixed-ecs',

@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { getProtectedCourseBundle } from '../../server/courseContent';
 import { OFFICIAL_ICAP_ECS_GUIDE } from '../content/modules';
 import { ALL_MCQ_BANK, DIAGNOSTIC_QUESTIONS } from '../content/question-banks/coreQuestionBank';
 import { READING_PART1_BANK } from '../content/question-banks/readingTasks';
-import { setProtectedCourseBundle } from '../services/protectedContentStore';
 import { generateStudyRecommendations } from '../services/studyPlannerService';
 import { normalizeDiagnosticReport } from '../storage/preferences';
 import {
@@ -14,8 +12,6 @@ import {
   sliceReadingPart1Set,
 } from './readingPart1';
 import { computeLocalWritingSelfCheck, resolveLessonIdForTopic } from './scoring';
-
-setProtectedCourseBundle(getProtectedCourseBundle());
 
 describe('Finalization Regression & Academic Integrity Suite', () => {
   it('resolves every non-diagnostic bank MCQ topic to its exact lessonId', () => {

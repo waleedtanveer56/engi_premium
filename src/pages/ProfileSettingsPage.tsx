@@ -3,7 +3,6 @@ import {
   Download,
   FileText,
   KeyRound,
-  Laptop,
   LogOut,
   Moon,
   ShieldCheck,
@@ -12,7 +11,6 @@ import {
   Upload,
 } from 'lucide-react';
 import React, { useRef, useState } from 'react';
-import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { OFFICIAL_ICAP_ECS_GUIDE } from '../content/modules';
 import { usePWAInstall } from '../hooks/usePWAInstall';
@@ -45,11 +43,7 @@ interface Props {
 
 export function ProfileSettingsPage({ profile, resources = [], onProfileUpdate, onLogout }: Props) {
   const { theme, setTheme } = useTheme();
-  const { deviceInfo, registerCurrentDevice } = useAuth();
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
-  const [enrollingDevice, setEnrollingDevice] = useState(false);
-  const [deviceCode, setDeviceCode] = useState('');
-  const [deviceFeedback, setDeviceFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Profile form
   const [fullName, setFullName] = useState(profile.fullName);
@@ -63,45 +57,6 @@ export function ProfileSettingsPage({ profile, resources = [], onProfileUpdate, 
   const [accessCode, setAccessCode] = useState('');
   const [licenceMsg, setLicenceMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [verifyingCode, setVerifyingCode] = useState(false);
-
-  const handleVoluntaryEnroll = async (e?: React.FormEvent) => {
-    e?.preventDefault();
-    if (enrollingDevice || !deviceInfo?.cryptoSupported) return;
-    const needsCode = Boolean(deviceInfo.requireEnrollmentCode);
-    const trimmedCode = deviceCode.trim();
-    if (needsCode && !trimmedCode) {
-      setDeviceFeedback({
-        ok: false,
-        text: 'Enter the single-use activation code issued by your administrator to register this browser.',
-      });
-      return;
-    }
-
-    setEnrollingDevice(true);
-    setDeviceFeedback(null);
-    try {
-      const res = await registerCurrentDevice(trimmedCode || undefined);
-      if (res.ok) {
-        setDeviceCode('');
-        setDeviceFeedback({
-          ok: true,
-          text: 'This browser is now registered to your account with a browser-stored cryptographic security key.',
-        });
-      } else {
-        let message = res.message || 'Unable to register this browser right now. Please try again.';
-        if (res.code === 'ENROLLMENT_CODE_INVALID') {
-          message = 'That activation code was not recognized. Check the code or ask your administrator for a new one.';
-        } else if (res.code === 'ENROLLMENT_CODE_EXPIRED') {
-          message = 'That activation code has expired. Request a fresh code from your administrator.';
-        } else if (res.code === 'RATE_LIMITED') {
-          message = 'Too many attempts. Please wait 15 minutes before trying again.';
-        }
-        setDeviceFeedback({ ok: false, text: message });
-      }
-    } finally {
-      setEnrollingDevice(false);
-    }
-  };
 
   // Private resources download
   const [downloadingResourceId, setDownloadingResourceId] = useState<string | null>(null);
@@ -479,7 +434,7 @@ export function ProfileSettingsPage({ profile, resources = [], onProfileUpdate, 
               Install Engi Premium App (PWA)
             </h2>
             <p className="text-xs text-[#A7A29A] leading-relaxed">
-              Install to your phone or computer home screen for full-screen focus and fast loading. Protected course content, assessments, and PDF resources require an active verified online connection to confirm your account and device.
+              Install to your phone or computer home screen for full-screen focus and offline access to all 34 lectures and fixed-answer drills.
             </p>
           </div>
           {isInstalled ? (
@@ -505,83 +460,6 @@ export function ProfileSettingsPage({ profile, resources = [], onProfileUpdate, 
         )}
       </section>
 
-      {/* Registered Device & Active Session Status */}
-      {deviceInfo && (
-        <section className="bg-[#18191C] border border-[#303034] rounded-2xl p-6 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-            <div className="space-y-1">
-              <h2 className="font-display text-xl font-semibold text-[#F2EBDD] inline-flex items-center gap-2">
-                <Laptop className="w-5 h-5 text-[#D6B15A]" />
-                Registered Device
-              </h2>
-              <p className="text-xs text-[#A7A29A] leading-relaxed">
-                {deviceInfo.hasRegisteredDevice
-                  ? `Bound to ${deviceInfo.registeredDeviceLabel || deviceInfo.detectedDeviceLabel} using a browser-stored cryptographic security key. Switching devices requires an administrator reset.`
-                  : 'This browser is not bound yet. Register this primary browser so your account stays protected without signing you out.'}
-              </p>
-            </div>
-            {deviceInfo.hasRegisteredDevice && (
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#43A779] shrink-0">
-                <CheckCircle2 className="w-4 h-4" />
-                Verified Device
-              </span>
-            )}
-          </div>
-
-          {!deviceInfo.hasRegisteredDevice && deviceInfo.enforcementMode !== 'off' && (
-            <form onSubmit={(e) => void handleVoluntaryEnroll(e)} className="space-y-3 pt-1">
-              {(deviceInfo.requireEnrollmentCode || deviceInfo.hasPendingEnrollmentCode) && (
-                <div className="space-y-1.5">
-                  <label htmlFor="profile-device-code" className="block text-xs text-[#E8D19A]">
-                    One-Time Activation Code{' '}
-                    {deviceInfo.requireEnrollmentCode ? '(required)' : '(if provided by admin)'}
-                  </label>
-                  <div className="relative max-w-sm">
-                    <KeyRound className="w-4 h-4 text-[#A7A29A] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      id="profile-device-code"
-                      type="text"
-                      value={deviceCode}
-                      onChange={(e) => setDeviceCode(e.target.value.toUpperCase())}
-                      placeholder="XXXX-XXXX-XXXX"
-                      autoComplete="one-time-code"
-                      className="w-full bg-[#111214] border border-[#303034] rounded-xl pl-10 pr-4 py-2 text-sm font-mono tracking-wider text-[#F2EBDD] placeholder-[#A7A29A]/60 focus:outline-none focus:border-[#D6B15A]"
-                    />
-                  </div>
-                  <p className="text-[11px] text-[#A7A29A]">
-                    Ask your Engi Premium administrator for your single-use activation code. Codes are never stored in browser storage.
-                  </p>
-                </div>
-              )}
-
-              {!deviceInfo.cryptoSupported && (
-                <p className="text-xs text-[#CF6666]">
-                  {deviceInfo.compatibilityError ||
-                    'Your browser does not support Web Crypto and IndexedDB security storage.'}
-                </p>
-              )}
-
-              <button
-                type="submit"
-                disabled={enrollingDevice || !deviceInfo.cryptoSupported}
-                className="px-4 py-2.5 rounded-xl bg-[#D6B15A] text-[#090A0D] font-semibold text-xs hover:bg-[#E8D19A] disabled:opacity-60 cursor-pointer"
-              >
-                {enrollingDevice ? 'Registering Browser...' : 'Register This Browser'}
-              </button>
-            </form>
-          )}
-
-          {deviceFeedback && (
-            <p
-              role={deviceFeedback.ok ? 'status' : 'alert'}
-              className={`text-xs ${deviceFeedback.ok ? 'text-[#43A779]' : 'text-[#CF6666]'}`}
-            >
-              {deviceFeedback.text}
-            </p>
-          )}
-        </section>
-      )}
-
       {/* Access & Licence Verification */}
       <section className="bg-[#18191C] border border-[#303034] rounded-2xl p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -591,7 +469,8 @@ export function ProfileSettingsPage({ profile, resources = [], onProfileUpdate, 
               Access & Licence Status
             </h2>
             <p className="text-xs text-[#A7A29A] mt-0.5">
-              Current status: <span className="text-[#E8D19A] font-medium">{licence.planName}</span>
+              Current mode: <span className="text-[#E8D19A] font-medium">{licence.planName}</span>
+              {licence.mode === 'demo' && ' (Evaluation access — distinct from commercial verified licensing)'}
             </p>
           </div>
         </div>
@@ -601,7 +480,7 @@ export function ProfileSettingsPage({ profile, resources = [], onProfileUpdate, 
             type="text"
             value={accessCode}
             onChange={(e) => setAccessCode(e.target.value)}
-            placeholder="Enter commercial licence code"
+            placeholder="Enter access code (e.g. ENGI-DEMO-2026)"
             className="flex-1 bg-[#111214] border border-[#303034] rounded-lg px-3.5 py-2 text-sm font-mono text-[#F2EBDD] placeholder-[#A7A29A] focus:outline-none focus:border-[#D6B15A]"
           />
           <button

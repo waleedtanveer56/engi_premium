@@ -8,14 +8,12 @@ import type {
   VocabularyProgressRecord,
 } from '../types';
 import {
+  VOCABULARY_BY_NORMALIZED_WORD,
   VOCABULARY_CATEGORIES,
   VOCABULARY_CATEGORY_META,
+  VOCABULARY_ENTRIES,
   normalizeVocabularyHeadword,
-} from '../utils/contentMeta';
-import {
-  getProtectedVocabulary,
-  getProtectedVocabularyByWordMap,
-} from './protectedContentStore';
+} from '../content/vocabulary';
 
 export const SPACED_INTERVAL_DAYS = [1, 3, 7, 14, 30] as const;
 
@@ -417,7 +415,7 @@ export function computeVocabularyStats(
 
 export function resolveWordFamilyLinks(
   entry: VocabularyEntry,
-  byNormalizedWord: ReadonlyMap<string, VocabularyEntry> = getProtectedVocabularyByWordMap()
+  byNormalizedWord: ReadonlyMap<string, VocabularyEntry> = VOCABULARY_BY_NORMALIZED_WORD
 ): WordFamilyLink[] {
   return entry.wordFamily.map((label) => {
     const baseRaw = label.replace(/\s*\([^)]*\)\s*/g, '').trim();
@@ -467,7 +465,7 @@ export function buildUsageTipForEntry(entry: VocabularyEntry): string {
 }
 
 export function getWordOfTheDay(
-  entries: VocabularyEntry[] = getProtectedVocabulary(),
+  entries: VocabularyEntry[] = VOCABULARY_ENTRIES,
   dateKey: string = getLocalDateKey()
 ): WordOfTheDayItem | null {
   if (entries.length === 0) return null;
@@ -522,7 +520,7 @@ export function getIsoWeekKey(dateKey: string = getLocalDateKey()): {
  * picking one distinct word per category for broad weekly ICAP ECS revision.
  */
 export function getVocabularyOfTheWeek(
-  entries: VocabularyEntry[] = getProtectedVocabulary(),
+  entries: VocabularyEntry[] = VOCABULARY_ENTRIES,
   dateKey: string = getLocalDateKey()
 ): VocabularyOfTheWeekCollection {
   const { weekKey, weekLabel } = getIsoWeekKey(dateKey);

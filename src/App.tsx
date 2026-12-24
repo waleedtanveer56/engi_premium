@@ -3,9 +3,6 @@ import type { AppRoute } from './components/AppShell';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { useAuth } from './context/AuthContext';
 import { AccessDeniedPage } from './pages/AccessDeniedPage';
-import { DeviceBlockedPage } from './pages/DeviceBlockedPage';
-import { DeviceLostPage } from './pages/DeviceLostPage';
-import { DeviceRegistrationPage } from './pages/DeviceRegistrationPage';
 import { EmailVerificationPage } from './pages/EmailVerificationPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { LandingPage } from './pages/LandingPage';
@@ -108,7 +105,7 @@ function pushBrowserPath(path: string, replace = false) {
 }
 
 export default function App() {
-  const { status, session, denialInfo, recheckApproval, logout, clearAuthError } = useAuth();
+  const { status, session, clearAuthError } = useAuth();
 
   const initialParsed = parsePathname(
     typeof window !== 'undefined' ? window.location.pathname : '/'
@@ -286,60 +283,6 @@ export default function App() {
         onGoLogin={() => navigatePublic('login')}
         onGoLanding={() => navigatePublic('landing')}
       />
-    );
-  }
-
-  // 4b. Hard gate: single-device registration required
-  if (status === 'device_registration_required') {
-    return <DeviceRegistrationPage onSignedOut={() => navigatePublic('login')} />;
-  }
-
-  // 4c. Hard gate: account already registered to a different device/key
-  if (status === 'device_blocked') {
-    return <DeviceBlockedPage onSignedOut={() => navigatePublic('login')} />;
-  }
-
-  // 4d. Hard gate: local browser key missing (e.g. cleared site data or incognito)
-  if (status === 'device_lost') {
-    return <DeviceLostPage onSignedOut={() => navigatePublic('login')} />;
-  }
-
-  // 4e. Transient backend verification outage (fail-closed but retryable)
-  if (status === 'service_unavailable') {
-    return (
-      <div className="min-h-screen bg-[#090A0D] text-[#F2EBDD] flex items-center justify-center px-4 py-10">
-        <div className="max-w-md w-full bg-[#18191C] border border-[#303034] rounded-2xl p-6 sm:p-8 space-y-5 text-center">
-          <p className="text-xs font-mono uppercase tracking-wider text-[#D69B44]">
-            Verification Temporarily Unavailable
-          </p>
-          <h1 className="font-display text-2xl font-semibold text-[#F2EBDD]">
-            Unable to Complete Security Check
-          </h1>
-          <p className="text-sm text-[#A7A29A] leading-relaxed">
-            {denialInfo?.message ||
-              'Our verification service could not be reached right now. Your account and progress are safe — please try again in a moment.'}
-          </p>
-          <div className="flex flex-col sm:flex-row gap-3 pt-1">
-            <button
-              type="button"
-              onClick={() => void recheckApproval()}
-              className="flex-1 py-2.5 px-4 rounded-xl bg-[#D6B15A] text-[#090A0D] font-semibold text-sm hover:bg-[#E8D19A] cursor-pointer"
-            >
-              Try Again
-            </button>
-            <button
-              type="button"
-              onClick={async () => {
-                await logout();
-                navigatePublic('login');
-              }}
-              className="flex-1 py-2.5 px-4 rounded-xl bg-[#111214] border border-[#303034] hover:border-[#D6B15A] text-sm font-medium text-[#F2EBDD] cursor-pointer"
-            >
-              Sign Out
-            </button>
-          </div>
-        </div>
-      </div>
     );
   }
 

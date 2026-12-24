@@ -1,10 +1,6 @@
+import { findIndexedQuestion, getAllIndexedQuestions } from '../content/explanations';
+import { getLessonById } from '../content/lessons';
 import type { MistakeExplanationDetails, MCQQuestion, SkillCategory } from '../types';
-import {
-  findProtectedIndexedQuestion,
-  getAllProtectedIndexedQuestions,
-  getProtectedLesson,
-  getProtectedLessons,
-} from './protectedContentStore';
 
 export interface MistakeLookupInput {
   questionId: string;
@@ -21,32 +17,19 @@ export interface MistakeLookupInput {
 export function buildStaticMistakeExplanation(
   input: MistakeLookupInput
 ): MistakeExplanationDetails {
-  let indexedQuestion = findProtectedIndexedQuestion(input.questionId);
-  if (!indexedQuestion && input.questionText.trim()) {
-    const target = input.questionText.trim().toLowerCase();
-    indexedQuestion = getAllProtectedIndexedQuestions().find(
-      (q) => q.prompt.trim().toLowerCase() === target
-    );
-  }
+  const indexed = findIndexedQuestion(input.questionId, input.questionText);
   const resolvedLesson =
-    getProtectedLesson(indexedQuestion?.lessonId ?? input.lessonId) ??
-    getProtectedLessons().find(
-      (l) =>
-        indexedQuestion &&
-        (l.guidedPractice.some((q) => q.id === indexedQuestion!.id) ||
-          l.independentPractice.some((q) => q.id === indexedQuestion!.id) ||
-          l.assessmentQuiz.some((q) => q.id === indexedQuestion!.id))
-    );
+    indexed?.lesson ?? getLessonById(indexed?.question.lessonId ?? input.lessonId);
   const lessonId = resolvedLesson?.id ?? input.lessonId;
 
   const storedExplanation =
-    (indexedQuestion?.explanation || input.storedExplanation || '').trim() ||
+    (indexed?.question.explanation || input.storedExplanation || '').trim() ||
     'No stored explanation was provided for this item. Open the linked lesson concepts below to review the rule directly.';
 
-  const ruleTested = (indexedQuestion?.ruleTested || input.ruleTested || '').trim();
-  const hasRuleMetadata = Boolean(ruleTested || indexedQuestion?.explanation || input.storedExplanation);
+  const ruleTested = (indexed?.question.ruleTested || input.ruleTested || '').trim();
+  const hasRuleMetadata = Boolean(ruleTested || indexed?.question.explanation || input.storedExplanation);
 
-  const topicLower = (indexedQuestion?.topic || input.topic || '').toLowerCase();
+  const topicLower = (indexed?.question.topic || input.topic || '').toLowerCase();
   const ruleLower = ruleTested.toLowerCase();
 
   // Match a relevant worked example from the linked lesson without inventing content
@@ -68,7 +51,7 @@ export function buildStaticMistakeExplanation(
   }) ?? resolvedLesson?.commonMistakes[0];
 
   // Find a related unseen MCQ question from the same topic or lesson (different ID)
-  const allQuestions = getAllProtectedIndexedQuestions();
+  const allQuestions = getAllIndexedQuestions();
   const relatedPracticeQuestion: MCQQuestion | undefined =
     allQuestions.find(
       (q) =>
@@ -82,13 +65,13 @@ export function buildStaticMistakeExplanation(
 
   return {
     questionId: input.questionId,
-    questionText: indexedQuestion?.prompt || input.questionText,
+    questionText: indexed?.question.prompt || input.questionText,
     studentAnswer: input.studentAnswer,
     correctAnswer:
-      indexedQuestion?.options?.[indexedQuestion.correctIndex] || input.correctAnswer,
+      indexed?.question.options?.[indexed.question.correctIndex] || input.correctAnswer,
     storedExplanation,
     ruleTested: ruleTested || 'Rule metadata not tagged for this item',
-    topic: indexedQuestion?.topic || input.topic,
+    topic: indexed?.question.topic || input.topic,
     skill: input.skill,
     lessonId,
     lessonTitle: resolvedLesson
